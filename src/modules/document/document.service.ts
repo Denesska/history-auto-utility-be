@@ -5,6 +5,7 @@ import { DocumentDto } from './dto/document.dto';
 import { DocumentFileLinkDto } from './dto/document-file-link.dto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { LocalUploadService } from '../storage/local-upload.service';
 import { CreateDocumentDto } from './dto/create-document.dto';
 import { UpdateDocumentDto } from './dto/update-document.dto';
 import { ExchangeRateService } from '../exchange-rate/exchange-rate.service';
@@ -25,6 +26,7 @@ export class DocumentService {
     constructor(
         private prisma: PrismaService,
         private storage: StorageService,
+        private readonly localUploads: LocalUploadService,
         private exchangeRates: ExchangeRateService,
         private carAccess: CarAccessService,
         private supplierService: SupplierService,
@@ -110,6 +112,7 @@ export class DocumentService {
         await this.assertAccessOrNotFound(existing.car_id, userId);
 
         const document = await this.prisma.document.delete({ where: { id } });
+        await this.localUploads.removeUnreferenced([document.file_url]);
         return await this.toDocumentDto(document);
     }
 
@@ -150,6 +153,7 @@ export class DocumentService {
                 file_size: file.size,
             },
         });
+        await this.localUploads.removeUnreferenced([existing.file_url]);
         return await this.toDocumentDto(document);
     }
 
