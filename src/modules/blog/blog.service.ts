@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { LocalUploadService } from '../storage/local-upload.service';
 import { BlogEntry, Prisma } from '@prisma/client';
 import { CreateBlogEntryDto } from './dto/create-blog-entry.dto';
 import { UpdateBlogEntryDto } from './dto/update-blog-entry.dto';
@@ -21,6 +22,7 @@ export class BlogService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly localUploads: LocalUploadService,
   ) {}
 
   async getEntries(userId: number, filters: GetBlogEntriesDto): Promise<BlogEntryDto[]> {
@@ -103,6 +105,10 @@ export class BlogService {
     }
 
     const isPublishing = dto.status === BlogStatus.PUBLISHED && existing.status !== 'PUBLISHED';
+    // What the entry pointed to before this update; whatever it no longer uses is removed after.
+    const previousImages = dto.images != null
+      ? await this.prisma.blogImage.findMany({ where: { blog_entry_id: id }, select: { url: true } })
+      : [];
     const entry = await this.prisma.blogEntry.update({
       where: { id },
       data: {
@@ -137,6 +143,12 @@ export class BlogService {
       },
       include: { tags: true, images: true, car: { select: { make: true, model: true } } },
     });
+    await this.localUploads.removeUnreferenced([
+      ...previousImages.map(i => i.url),
+      existing.cover_image_url,
+      existing.content,
+      existing.content_json,
+    ]);
     return await this._toDto(entry);
   }
 
@@ -146,6 +158,12 @@ export class BlogService {
       where: { id },
       include: { tags: true, images: true, car: { select: { make: true, model: true } } },
     });
+    await this.localUploads.removeUnreferenced([
+      ...entry.images.map(i => i.url),
+      entry.cover_image_url,
+      entry.content,
+      entry.content_json,
+    ]);
     return await this._toDto(entry);
   }
 

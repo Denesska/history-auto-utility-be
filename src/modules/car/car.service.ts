@@ -7,6 +7,7 @@ import { CarAccessService } from '../car-access/car-access.service';
 import { CarDto, CarPhotoDto } from './dto/car.dto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { LocalUploadService } from '../storage/local-upload.service';
 import { AddCarDto } from './dto/add-car.dto';
 import { ImportRowResultDto } from './dto/import-cars-result.dto';
 import { ImportRow } from './fleet-import.util';
@@ -37,6 +38,7 @@ export class CarService {
     private prisma: PrismaService,
     private carAccessService: CarAccessService,
     private storage: StorageService,
+    private readonly localUploads: LocalUploadService,
     private notificationsService: NotificationsService,
   ) {}
 
@@ -396,9 +398,10 @@ export class CarService {
 
     // Delete requested photos
     if (deletePhotoIds.length > 0) {
-      await this.prisma.carPhoto.deleteMany({
-        where: { id: { in: deletePhotoIds }, car_id: id },
-      });
+      const where = { id: { in: deletePhotoIds }, car_id: id };
+      const removed = await this.prisma.carPhoto.findMany({ where, select: { url: true } });
+      await this.prisma.carPhoto.deleteMany({ where });
+      await this.localUploads.removeUnreferenced(removed.map(p => p.url));
     }
 
     // Clear existing defaults before setting a new one
@@ -481,8 +484,9 @@ export class CarService {
   }
 
   async deletePhoto(photoId: number, userId: number): Promise<void> {
-    await this.loadPhotoForEdit(photoId, userId);
+    const photo = await this.loadPhotoForEdit(photoId, userId);
     await this.prisma.carPhoto.delete({ where: { id: photoId } });
+    await this.localUploads.removeUnreferenced([photo.url]);
   }
 
   async setDefaultPhoto(photoId: number, userId: number): Promise<void> {
@@ -546,10 +550,16 @@ export class CarService {
     // away together with it, so there'd be nothing left to read afterward.
     const existing = await this.prisma.car.findUnique({ where: { id } });
     const myNickname = existing ? await this.getMyNickname(id, actingUserId ?? existing.user_id) : null;
+    // Also read before the delete: the document rows cascade away with the car.
+    const documents = await this.prisma.document.findMany({ where: { car_id: id }, select: { file_url: true } });
     const car = await this.prisma.car.delete({
       where: { id },
       include: { photos: true },
     });
+    await this.localUploads.removeUnreferenced([
+      ...car.photos.map(p => p.url),
+      ...documents.map(d => d.file_url),
+    ]);
     return await this.toCarDto(car as CarWithPhotos, myNickname);
   }
 

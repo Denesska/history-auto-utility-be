@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { OrganizationRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { isLocalUpload, LocalUploadService } from '../storage/local-upload.service';
 import { FieldEncryptionService } from '../../common/crypto/field-encryption.service';
 
 /** Masks everything but the last 6 characters, for push tokens in the export file. */
@@ -26,6 +27,7 @@ export class AccountService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly localUploads: LocalUploadService,
     private readonly encryption: FieldEncryptionService,
   ) {}
 
@@ -213,7 +215,7 @@ export class AccountService {
       this.prisma.uploadedFile.findMany({ where: { user_id: userId }, select: { file_key: true } }),
       this.prisma.blogEntry.findMany({
         where: { user_id: userId },
-        select: { cover_image_url: true, images: { select: { url: true } } },
+        select: { cover_image_url: true, content: true, content_json: true, images: { select: { url: true } } },
       }),
       this.prisma.saleContract.findMany({ where: { user_id: userId }, select: { pdf_key: true } }),
     ]);
@@ -302,11 +304,17 @@ export class AccountService {
         `${contractsDeleted} sale contract(s), ${blogDeleted} blog entr(ies); ${storageKeys.size} storage object(s) to purge`,
     );
 
+    // Files on this server's disk, including the ones only embedded in a journal entry's text.
+    await this.localUploads.removeUnreferenced([
+      ...storageKeys,
+      ...blogEntries.flatMap((entry) => [entry.content, entry.content_json]),
+    ]);
+
     // Best-effort cleanup of the R2 objects those rows pointed to. Never throws —
     // the deletion already committed; a storage hiccup here must not undo it or
     // be reported back to the user as a failure.
     await Promise.all(
-      Array.from(storageKeys).map(async (key) => {
+      Array.from(storageKeys).filter((key) => !isLocalUpload(key)).map(async (key) => {
         try {
           await this.storage.deleteObject(key);
         } catch (err) {
