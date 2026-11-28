@@ -4,6 +4,7 @@ import {PrismaService} from "../../prisma/prisma.service";
 import {CreateMaintenanceRecordDto} from "./dto/create-maintenance-record.dto";
 import {UpdateMaintenanceRecordDto} from "./dto/update-maintenance-record.dto";
 import { UploadService } from '../upload/upload.service';
+import { AttachmentCleanupService } from '../storage/attachment-cleanup.service';
 import { CarAccessService } from '../car-access/car-access.service';
 import { SupplierService } from '../supplier/supplier.service';
 import { ExchangeRateService } from '../exchange-rate/exchange-rate.service';
@@ -46,6 +47,7 @@ export class MaintenanceRecordService {
     constructor(
         private prisma: PrismaService,
         private uploadService: UploadService,
+        private readonly attachments: AttachmentCleanupService,
         private carAccess: CarAccessService,
         private supplierService: SupplierService,
         private exchangeRates: ExchangeRateService,
@@ -169,6 +171,7 @@ export class MaintenanceRecordService {
         const record = await this.prisma.maintenanceRecord.delete({
             where: { id },
         });
+        await this.attachments.removeFor(['maintenance', 'maintenance_invoice'], [id]);
         await this._syncLastOilService(record.car_id);
         return record;
     }

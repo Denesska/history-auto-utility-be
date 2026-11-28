@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { OrganizationRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { AttachmentCleanupService } from '../storage/attachment-cleanup.service';
 import { isLocalUpload, LocalUploadService } from '../storage/local-upload.service';
 import { FieldEncryptionService } from '../../common/crypto/field-encryption.service';
 
@@ -28,6 +29,7 @@ export class AccountService {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly localUploads: LocalUploadService,
+    private readonly attachments: AttachmentCleanupService,
     private readonly encryption: FieldEncryptionService,
   ) {}
 
@@ -210,7 +212,12 @@ export class AccountService {
     const [personalCars, uploadedFiles, blogEntries, saleContracts] = await Promise.all([
       this.prisma.car.findMany({
         where: { user_id: userId, organization_id: null },
-        select: { photos: { select: { url: true } }, documents: { select: { file_url: true } } },
+        select: {
+          id: true,
+          photos: { select: { url: true } },
+          documents: { select: { id: true, file_url: true } },
+          maintenanceRecords: { select: { id: true } },
+        },
       }),
       this.prisma.uploadedFile.findMany({ where: { user_id: userId }, select: { file_key: true } }),
       this.prisma.blogEntry.findMany({
@@ -309,6 +316,14 @@ export class AccountService {
       ...storageKeys,
       ...blogEntries.flatMap((entry) => [entry.content, entry.content_json]),
     ]);
+
+    // Files other users (shared-car access) attached to the records that were just deleted.
+    await this.attachments.removeFor(['car'], personalCars.map((car) => car.id));
+    await this.attachments.removeFor(['document'], personalCars.flatMap((car) => car.documents.map((d) => d.id)));
+    await this.attachments.removeFor(
+      ['maintenance', 'maintenance_invoice'],
+      personalCars.flatMap((car) => car.maintenanceRecords.map((r) => r.id)),
+    );
 
     // Best-effort cleanup of the R2 objects those rows pointed to. Never throws —
     // the deletion already committed; a storage hiccup here must not undo it or

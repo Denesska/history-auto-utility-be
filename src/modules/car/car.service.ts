@@ -7,6 +7,7 @@ import { CarAccessService } from '../car-access/car-access.service';
 import { CarDto, CarPhotoDto } from './dto/car.dto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { AttachmentCleanupService } from '../storage/attachment-cleanup.service';
 import { LocalUploadService } from '../storage/local-upload.service';
 import { AddCarDto } from './dto/add-car.dto';
 import { ImportRowResultDto } from './dto/import-cars-result.dto';
@@ -39,6 +40,7 @@ export class CarService {
     private carAccessService: CarAccessService,
     private storage: StorageService,
     private readonly localUploads: LocalUploadService,
+    private readonly attachments: AttachmentCleanupService,
     private notificationsService: NotificationsService,
   ) {}
 
@@ -550,8 +552,9 @@ export class CarService {
     // away together with it, so there'd be nothing left to read afterward.
     const existing = await this.prisma.car.findUnique({ where: { id } });
     const myNickname = existing ? await this.getMyNickname(id, actingUserId ?? existing.user_id) : null;
-    // Also read before the delete: the document rows cascade away with the car.
-    const documents = await this.prisma.document.findMany({ where: { car_id: id }, select: { file_url: true } });
+    // Also read before the delete: documents and maintenance records cascade away with the car.
+    const documents = await this.prisma.document.findMany({ where: { car_id: id }, select: { id: true, file_url: true } });
+    const records = await this.prisma.maintenanceRecord.findMany({ where: { car_id: id }, select: { id: true } });
     const car = await this.prisma.car.delete({
       where: { id },
       include: { photos: true },
@@ -560,6 +563,9 @@ export class CarService {
       ...car.photos.map(p => p.url),
       ...documents.map(d => d.file_url),
     ]);
+    await this.attachments.removeFor(['car'], [id]);
+    await this.attachments.removeFor(['document'], documents.map(d => d.id));
+    await this.attachments.removeFor(['maintenance', 'maintenance_invoice'], records.map(r => r.id));
     return await this.toCarDto(car as CarWithPhotos, myNickname);
   }
 

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { AttachmentCleanupService } from '../storage/attachment-cleanup.service';
 import { LocalUploadService } from '../storage/local-upload.service';
 import { BlogEntry, Prisma } from '@prisma/client';
 import { CreateBlogEntryDto } from './dto/create-blog-entry.dto';
@@ -23,6 +24,7 @@ export class BlogService {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly localUploads: LocalUploadService,
+    private readonly attachments: AttachmentCleanupService,
   ) {}
 
   async getEntries(userId: number, filters: GetBlogEntriesDto): Promise<BlogEntryDto[]> {
@@ -164,6 +166,7 @@ export class BlogService {
       entry.content,
       entry.content_json,
     ]);
+    await this.attachments.removeFor(['journal'], [id]);
     return await this._toDto(entry);
   }
 
