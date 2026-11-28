@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PushPlatform } from '@prisma/client';
 import { App, cert, initializeApp } from 'firebase-admin/app';
-import { getMessaging } from 'firebase-admin/messaging';
+import { getMessaging, MulticastMessage } from 'firebase-admin/messaging';
 import { resolve } from 'path';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MailLang, resolveMailLang } from '../mail/templates/base-email.template';
@@ -10,10 +10,26 @@ import { documentExpiringPushText } from '../mail/templates/document-expiring.te
 import { maintenanceDuePushText } from '../mail/templates/maintenance-due.template';
 import { NotificationDto } from './dto/notification.dto';
 
+/**
+ * Codes FCM returns when a token was issued by another Firebase project than the sending one
+ * (verified: a live foreign token yields `mismatched-credential`; a dead token yields
+ * `registration-token-not-registered`, which is therefore not listed here).
+ */
+const OTHER_PROJECT_ERRORS = new Set([
+  'messaging/mismatched-credential',
+  'messaging/sender-id-mismatch',
+  'messaging/third-party-auth-error',
+]);
+
+type SendResult = { success: boolean; error?: { code?: string } };
+type PushContent = Omit<MulticastMessage, 'tokens'>;
+
 @Injectable()
 export class PushService {
   private readonly logger = new Logger(PushService.name);
   private readonly app: App | null;
+  /** Previous Firebase project, set only while clients still hold tokens issued by it. */
+  private readonly legacyApp: App | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -27,9 +43,13 @@ export class PushService {
       return;
     }
 
-    this.app = initializeApp({
-      credential: cert(resolve(serviceAccountPath)),
-    });
+    this.app = initializeApp({ credential: cert(resolve(serviceAccountPath)) }, 'primary');
+
+    const legacyPath = this.configService.get<string>('FIREBASE_LEGACY_SERVICE_ACCOUNT_PATH');
+    if (legacyPath) {
+      this.legacyApp = initializeApp({ credential: cert(resolve(legacyPath)) }, 'legacy');
+      this.logger.log('Legacy Firebase project configured — tokens of another project are retried through it');
+    }
   }
 
   async registerToken(userId: number, token: string, platform: PushPlatform): Promise<void> {
@@ -63,22 +83,13 @@ export class PushService {
     // firebase-messaging-sw.js's onBackgroundMessage handler, producing two
     // notifications for one push (the auto one has no click handler attached).
     if (webTokens.length > 0) {
-      const response = await getMessaging(this.app).sendEachForMulticast({
-        tokens: webTokens.map(t => t.token),
-        data: { ...data, title, body },
-      });
-      this.logResult(notification, 'WEB', response);
-      staleTokens.push(...this.collectStaleTokens(response, webTokens));
+      const content = { data: { ...data, title, body } };
+      staleTokens.push(...(await this.sendToTokens(notification, 'WEB', webTokens, content)));
     }
 
     if (androidTokens.length > 0) {
-      const response = await getMessaging(this.app).sendEachForMulticast({
-        tokens: androidTokens.map(t => t.token),
-        notification: { title, body },
-        data,
-      });
-      this.logResult(notification, 'ANDROID', response);
-      staleTokens.push(...this.collectStaleTokens(response, androidTokens));
+      const content = { notification: { title, body }, data };
+      staleTokens.push(...(await this.sendToTokens(notification, 'ANDROID', androidTokens, content)));
     }
 
     if (staleTokens.length > 0) {
@@ -86,23 +97,57 @@ export class PushService {
     }
   }
 
-  private logResult(
+  /**
+   * Sends through the primary project, then retries through the legacy one (if configured) only the
+   * tokens that belong to another project. Returns the tokens to delete: those reported invalid by
+   * the last project that tried them. A project mismatch alone never marks a token as stale.
+   */
+  private async sendToTokens(
     notification: NotificationDto,
-    platform: string,
-    response: { successCount: number; failureCount: number; responses: { success: boolean; error?: { code?: string } }[] },
-  ): void {
-    const errors = response.responses.filter(r => !r.success).map(r => r.error?.code ?? 'unknown');
+    platform: PushPlatform,
+    tokens: { token: string }[],
+    content: PushContent,
+  ): Promise<string[]> {
+    const primary = await this.multicast(this.app!, tokens, content);
+
+    const retryIndexes = new Set(
+      this.legacyApp
+        ? primary.flatMap((r, i) => (!r.success && OTHER_PROJECT_ERRORS.has(r.error?.code ?? '') ? [i] : []))
+        : [],
+    );
+    const retryTokens = tokens.filter((_, i) => retryIndexes.has(i));
+    const legacy = retryTokens.length > 0 ? await this.multicast(this.legacyApp!, retryTokens, content) : [];
+
+    // One final result per token: the legacy answer replaces the primary one for retried tokens.
+    const settled = primary.filter((_, i) => !retryIndexes.has(i));
+    this.logResult(notification, platform, settled, legacy);
+
+    return [
+      ...this.collectStaleTokens(settled, tokens.filter((_, i) => !retryIndexes.has(i))),
+      ...this.collectStaleTokens(legacy, retryTokens),
+    ];
+  }
+
+  private async multicast(app: App, tokens: { token: string }[], content: PushContent): Promise<SendResult[]> {
+    const response = await getMessaging(app).sendEachForMulticast({ ...content, tokens: tokens.map(t => t.token) });
+    return response.responses;
+  }
+
+  private logResult(notification: NotificationDto, platform: PushPlatform, primary: SendResult[], legacy: SendResult[]): void {
+    const all = [...primary, ...legacy];
+    const errors = all.filter(r => !r.success).map(r => r.error?.code ?? 'unknown');
+    const ok = all.length - errors.length;
+    const split = this.legacyApp
+      ? ` (${primary.filter(r => r.success).length} primary, ${legacy.filter(r => r.success).length} legacy)`
+      : '';
     this.logger.log(
-      `FCM ${platform} push for notification ${notification.id}: ${response.successCount} ok, ${response.failureCount} failed` +
+      `FCM ${platform} push for notification ${notification.id}: ${ok} ok${split}, ${errors.length} failed` +
         (errors.length ? ` (${errors.join(', ')})` : ''),
     );
   }
 
-  private collectStaleTokens(
-    response: { responses: { success: boolean; error?: { code?: string } }[] },
-    tokens: { token: string }[],
-  ): string[] {
-    return response.responses
+  private collectStaleTokens(results: SendResult[], tokens: { token: string }[]): string[] {
+    return results
       .map((r, i) => (!r.success && this.isInvalidTokenError(r.error?.code) ? tokens[i].token : null))
       .filter((t): t is string => t !== null);
   }
