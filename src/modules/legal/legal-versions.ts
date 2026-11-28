@@ -8,4 +8,4 @@
  * accept again, since their stored accepted version no longer matches.
  */
 export const CURRENT_TERMS_VERSION = '2026-10-10';
-export const CURRENT_PRIVACY_VERSION = '2026-10-10';
+export const CURRENT_PRIVACY_VERSION = '2026-11-28';
