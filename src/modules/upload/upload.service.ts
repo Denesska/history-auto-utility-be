@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { v4 as uuid } from 'uuid';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { CarAccessService } from '../car-access/car-access.service';
 import {
   ALLOWED_MIME_TYPES,
   ContextType,
@@ -29,6 +30,7 @@ export class UploadService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly carAccess: CarAccessService,
     config: ConfigService,
   ) {
     this.expiresIn = Number(config.get<string>('R2_SIGNED_URL_EXPIRY') ?? '3600');
@@ -36,6 +38,7 @@ export class UploadService {
 
   async requestUpload(userId: number, dto: RequestUploadDto): Promise<UploadResponseDto> {
     this.validateSize(dto.mimeType, dto.size);
+    await this.assertContextAccess(userId, dto.contextType, dto.contextId);
 
     const safeFileName = this.sanitizeFileName(dto.originalFileName);
     const fileKey = this.buildKey(userId, dto.contextType, dto.contextId, safeFileName);
@@ -68,6 +71,9 @@ export class UploadService {
         uploadedAt: record.uploaded_at!.toISOString(),
       };
     }
+
+    // Checked again here: confirming is what links the file, and access may have changed since the request.
+    await this.assertContextAccess(userId, record.context_type as ContextType, record.context_id);
 
     const now = new Date();
     const updated = await this.prisma.uploadedFile.update({
@@ -146,6 +152,39 @@ export class UploadService {
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────
+
+  /**
+   * A file may only be attached to a record the user can access: documents and maintenance records
+   * follow their car's access rule, journal entries belong to their author. Without a context id
+   * the upload is linked to nothing. Not Found for "no access" too, so ids can't be probed.
+   */
+  private async assertContextAccess(userId: number, contextType: ContextType, contextId?: number | null): Promise<void> {
+    if (contextId == null) return;
+    const notFound = () => new NotFoundException('Upload target not found');
+
+    if (contextType === 'journal') {
+      const entry = await this.prisma.blogEntry.findFirst({ where: { id: contextId, user_id: userId }, select: { id: true } });
+      if (!entry) throw notFound();
+      return;
+    }
+
+    let carId: number | undefined;
+    if (contextType === 'car') {
+      carId = contextId;
+    } else if (contextType === 'document') {
+      carId = (await this.prisma.document.findUnique({ where: { id: contextId }, select: { car_id: true } }))?.car_id;
+    } else if (contextType === 'maintenance' || contextType === 'maintenance_invoice') {
+      carId = (await this.prisma.maintenanceRecord.findUnique({ where: { id: contextId }, select: { car_id: true } }))?.car_id;
+    }
+    // Also covers context types that have no record behind them yet ('inspection').
+    if (carId == null) throw notFound();
+
+    try {
+      await this.carAccess.assertHasAccess(carId, userId);
+    } catch {
+      throw notFound();
+    }
+  }
 
   private async findOwnedRecord(userId: number, fileId: number) {
     const record = await this.prisma.uploadedFile.findUnique({ where: { id: fileId } });
