@@ -19,6 +19,9 @@ people who scan a few documents a week.
   seller's ID cards, and the registration certificate).
 - **Automatic maintenance category suggestion**, which suggests a service
   category from what you type.
+- **The journal's AI assistant** — fixing spelling, arranging photos and, for
+  car journal entries only, writing a post. Writing posts also has its own
+  per-person allowance (see the Journal feature).
 - **Car silhouette drawings**, the generic schematic drawings of a car model
   used when there is no photo.
 
@@ -109,7 +112,8 @@ else in this document refers to it.
   are trusted.
 - `ai-time.ts` — Europe/Bucharest day and month boundaries.
 - `ai-features.ts` — the feature keys (`document_extract`, `identity_extract`,
-  `maintenance_category`, `maintenance_invoice_extract`, `vehicle_silhouette`), provider names and usage
+  `maintenance_category`, `maintenance_invoice_extract`, `vehicle_silhouette`, `journal_correct`,
+  `journal_layout`, `journal_generate`), provider names and usage
   statuses (`ok`, `error`, `cached`, `blocked`) used in usage rows and admin
   breakdowns.
 - `ai-usage.controller.ts` — `GET /ai-usage/me` (`@Scope('any')`), the figures
@@ -147,6 +151,9 @@ with body `{ code: 'AI_QUOTA_EXCEEDED', reason: 'burst' | 'daily' | 'monthly' |
 - Category suggestion — `maintenance-record`'s `category-suggestion.service.ts`.
   Uses `onLimit` skip: a blocked request returns a `null` suggestion, not an
   error.
+- Journal assistant — `blog/ai/journal-ai.client.ts`. `AiSettings.journal_generate_daily` /
+  `journal_generate_weekly` (default 3 / 7) cap generated posts; `blog/ai/journal-quota.service.ts`
+  enforces them even when `limits_enabled` is off.
 - Vehicle silhouette — uses `onLimit` skip too. A skipped run does not consume
   one of its 3 attempts. The older in-memory limiter (20 per hour) is still in
   place alongside it.

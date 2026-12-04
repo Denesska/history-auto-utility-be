@@ -20,6 +20,8 @@ function toSettingsDto(s: AiSettings): AiSettingsDto {
     userMonthlyBudgetUsd: Number(s.user_monthly_budget_usd),
     globalDailyBudgetUsd: Number(s.global_daily_budget_usd),
     warnPercent: s.warn_percent,
+    journalGenerateDaily: s.journal_generate_daily,
+    journalGenerateWeekly: s.journal_generate_weekly,
   };
 }
 
@@ -219,6 +221,8 @@ export class AdminAiUsageService {
     if (dto.userMonthlyBudgetUsd !== undefined) data.user_monthly_budget_usd = dto.userMonthlyBudgetUsd;
     if (dto.globalDailyBudgetUsd !== undefined) data.global_daily_budget_usd = dto.globalDailyBudgetUsd;
     if (dto.warnPercent !== undefined) data.warn_percent = dto.warnPercent;
+    if (dto.journalGenerateDaily !== undefined) data.journal_generate_daily = dto.journalGenerateDaily;
+    if (dto.journalGenerateWeekly !== undefined) data.journal_generate_weekly = dto.journalGenerateWeekly;
     const row = await this.prisma.aiSettings.upsert({ where: { id: 1 }, create: { id: 1, ...data as Prisma.AiSettingsCreateInput }, update: data });
     this.aiUsage.invalidateSettings();
     return toSettingsDto(row);
