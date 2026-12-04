@@ -9,9 +9,13 @@ const inner = (tsJest.default || tsJest).createTransformer({
 
 module.exports = {
   canInstrument: false,
-  getCacheKey: (...a) => 'v1' + inner.getCacheKey(...a),
+  getCacheKey: (...a) => 'v2' + inner.getCacheKey(...a),
   process(src, filename, opts) {
-    const code = src.replace(/import\.meta\.url/g, "require('url').pathToFileURL(__filename).href");
+    // `const require = createRequire(import.meta.url)` (e.g. @nestjs/swagger's swagger-ui.js) would redeclare
+    // the CommonJS `require` this output already runs with.
+    const code = src
+      .replace(/^\s*const require = createRequire\(import\.meta\.url\);?\s*$/gm, '')
+      .replace(/import\.meta\.url/g, "require('url').pathToFileURL(__filename).href");
     return inner.process(code, filename, opts);
   },
 };
