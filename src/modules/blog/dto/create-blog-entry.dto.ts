@@ -1,6 +1,6 @@
 import {
   IsString, IsEnum, IsOptional, IsBoolean, IsInt, IsNumber,
-  IsArray, ValidateNested, IsDateString, IsObject, ValidateIf,
+  IsArray, ValidateNested, IsDateString, IsObject, ValidateIf, MaxLength,
 } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -76,6 +76,11 @@ export class CreateBlogEntryDto {
   @ApiProperty({ example: 1, required: false })
   car_id?: number;
 
+  @IsInt()
+  @IsOptional()
+  @ApiProperty({ required: false, nullable: true, description: 'A series of the same car (vehicle entries only)' })
+  series_id?: number | null;
+
   @IsEnum(VehicleEntryCategory)
   @IsOptional()
   @ApiProperty({ enum: VehicleEntryCategory, required: false })
@@ -103,4 +108,11 @@ export class CreateBlogEntryDto {
   @IsOptional()
   @ApiProperty({ type: [String], required: false, description: 'Array of gallery image URLs' })
   images?: string[];
+
+  @IsArray()
+  @IsString({ each: true })
+  @MaxLength(200, { each: true })
+  @IsOptional()
+  @ApiProperty({ type: [String], required: false, description: 'Captions in the order of `images`; empty = none' })
+  image_captions?: string[];
 }

@@ -20,6 +20,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
                 message: exceptionResponse?.message ?? exception.message,
                 error: exceptionResponse?.error ?? 'Error',
                 ...(exceptionResponse?.code ? { code: exceptionResponse.code } : {}),
+                // Limit errors (AI_QUOTA_EXCEEDED, JOURNAL_GENERATION_LIMIT): which limit, and when it lifts.
+                ...(exceptionResponse?.reason ? { reason: exceptionResponse.reason } : {}),
+                ...(exceptionResponse?.retryAt ? { retryAt: exceptionResponse.retryAt } : {}),
                 // Structured detail for coded errors, e.g. ACCOUNT_OWNS_ORGANIZATION.
                 ...(exceptionResponse?.organizations ? { organizations: exceptionResponse.organizations } : {}),
             });

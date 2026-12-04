@@ -57,6 +57,7 @@ export class AccountService {
       organizationMemberships,
       driverAssignments,
       blogEntries,
+      blogSeries,
       suppliers,
       uploadedFiles,
       saleContracts,
@@ -104,6 +105,7 @@ export class AccountService {
         include: { car: { select: { id: true, make: true, model: true, license_plate: true } } },
       }),
       this.prisma.blogEntry.findMany({ where: { user_id: userId }, include: { tags: true, images: true } }),
+      this.prisma.blogSeries.findMany({ where: { user_id: userId } }),
       // Personal suppliers only — an org's supplier directory belongs to the organization.
       this.prisma.supplier.findMany({ where: { user_id: userId, organization_id: null } }),
       this.prisma.uploadedFile.findMany({ where: { user_id: userId } }),
@@ -143,6 +145,7 @@ export class AccountService {
       organizationMemberships,
       driverAssignments,
       blogEntries,
+      blogSeries,
       suppliers,
       uploadedFiles,
       // Never decrypted: the other party to a sale is a third party who never
@@ -263,6 +266,7 @@ export class AccountService {
         const filesResult = await tx.uploadedFile.deleteMany({ where: { user_id: userId } });
         const contractsResult = await tx.saleContract.deleteMany({ where: { user_id: userId } }); // parties cascade
         const blogResult = await tx.blogEntry.deleteMany({ where: { user_id: userId } }); // tags/images cascade
+        await tx.blogSeries.deleteMany({ where: { user_id: userId } });
 
         await tx.userIdentity.deleteMany({ where: { user_id: userId } });
         await tx.userSettings.deleteMany({ where: { user_id: userId } });

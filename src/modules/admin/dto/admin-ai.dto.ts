@@ -8,6 +8,8 @@ export class UpdateAiSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) userMonthlyBudgetUsd?: number;
   @ApiPropertyOptional() @IsOptional() @IsNumber() @Min(0) globalDailyBudgetUsd?: number;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(1) @Max(100) warnPercent?: number;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) @Max(100) journalGenerateDaily?: number;
+  @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) @Max(500) journalGenerateWeekly?: number;
 }
 
 export class UpdateAiUserLimitDto {
@@ -24,6 +26,8 @@ export interface AiSettingsDto {
   userMonthlyBudgetUsd: number;
   globalDailyBudgetUsd: number;
   warnPercent: number;
+  journalGenerateDaily: number;
+  journalGenerateWeekly: number;
 }
 
 export interface AiUserLimitDto {

@@ -46,3 +46,18 @@ export function startOfNextMonth(at = new Date()): Date {
   const { y, m } = localParts(at);
   return localMidnight(y, m + 1, 1);
 }
+
+/** Weeks start on Monday, Bucharest time. */
+function daysSinceMonday(y: number, m: number, d: number): number {
+  return (new Date(Date.UTC(y, m, d)).getUTCDay() + 6) % 7;
+}
+
+export function startOfWeek(at = new Date()): Date {
+  const { y, m, d } = localParts(at);
+  return localMidnight(y, m, d - daysSinceMonday(y, m, d));
+}
+
+export function startOfNextWeek(at = new Date()): Date {
+  const { y, m, d } = localParts(at);
+  return localMidnight(y, m, d - daysSinceMonday(y, m, d) + 7);
+}

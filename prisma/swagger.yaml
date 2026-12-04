@@ -1889,6 +1889,129 @@ paths:
       summary: "A fresh signed download link for an already generated contract"
       tags:
         - "sale-contract"
+  /api/blog/series:
+    get:
+      operationId: "BlogController_getSeries"
+      summary: "The user's journal series, optionally for one car"
+      parameters:
+        - name: "car_id"
+          required: false
+          in: "query"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/BlogSeriesDto"
+      tags:
+        - "blog"
+      security:
+        - bearer: []
+    post:
+      operationId: "BlogController_createSeries"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBlogSeriesDto"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlogSeriesDto"
+      tags:
+        - "blog"
+      security:
+        - bearer: []
+  /api/blog/series/{id}:
+    put:
+      operationId: "BlogController_renameSeries"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameBlogSeriesDto"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlogSeriesDto"
+      tags:
+        - "blog"
+      security:
+        - bearer: []
+    delete:
+      operationId: "BlogController_deleteSeries"
+      summary: "Delete a series; its entries are kept"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "string"
+      responses:
+        200:
+          description: ""
+      tags:
+        - "blog"
+      security:
+        - bearer: []
+  /api/blog/ai/quota:
+    get:
+      operationId: "BlogController_getAiQuota"
+      summary: "Whole-post generations left today and this week"
+      parameters: []
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JournalQuotaDto"
+      tags:
+        - "blog"
+      security:
+        - bearer: []
+  /api/blog/ai/assist:
+    post:
+      operationId: "BlogController_assist"
+      summary: "Proposes a corrected, laid out or generated version of a draft. Saves nothing."
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JournalAssistDto"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JournalAssistResultDto"
+      tags:
+        - "blog"
+      security:
+        - bearer: []
   /api/blog/images:
     post:
       operationId: "BlogController_uploadImage"
@@ -5983,6 +6106,188 @@ components:
         - "url"
         - "file_name"
         - "expires_in"
+    BlogSeriesDto:
+      type: "object"
+      properties:
+        id:
+          type: "number"
+        car_id:
+          type: "number"
+        title:
+          type: "string"
+        entry_count:
+          type: "number"
+        last_entry_date:
+          type: "string"
+          nullable: true
+      required:
+        - "id"
+        - "car_id"
+        - "title"
+        - "entry_count"
+        - "last_entry_date"
+    CreateBlogSeriesDto:
+      type: "object"
+      properties:
+        car_id:
+          type: "number"
+        title:
+          type: "string"
+          example: "Restoring the E30"
+      required:
+        - "car_id"
+        - "title"
+    RenameBlogSeriesDto:
+      type: "object"
+      properties:
+        title:
+          type: "string"
+      required:
+        - "title"
+    JournalQuotaDto:
+      type: "object"
+      properties:
+        daily_limit:
+          type: "number"
+        daily_used:
+          type: "number"
+        weekly_limit:
+          type: "number"
+        weekly_used:
+          type: "number"
+        remaining:
+          type: "number"
+          description: "Generations still available right now"
+        limited_by:
+          type: "string"
+          enum:
+            - "daily"
+            - "weekly"
+          nullable: true
+        retry_at:
+          type: "string"
+          nullable: true
+      required:
+        - "daily_limit"
+        - "daily_used"
+        - "weekly_limit"
+        - "weekly_used"
+        - "remaining"
+        - "limited_by"
+        - "retry_at"
+    JournalAssistDto:
+      type: "object"
+      properties:
+        actions:
+          type: "array"
+          description: "\"generate\" is vehicle entries only and includes the others"
+          items:
+            type: "string"
+            enum:
+              - "correct"
+              - "layout"
+              - "generate"
+        category:
+          type: "string"
+          enum:
+            - "PERSONAL"
+            - "VEHICLE"
+        title:
+          type: "string"
+        content_json:
+          type: "object"
+          description: "Tiptap JSON document"
+        images:
+          description: "The entry gallery, including the cover"
+          type: "array"
+          items:
+            type: "string"
+        cover:
+          type: "string"
+          description: "Shown above the text, so it is never placed inside it"
+        car_id:
+          type: "number"
+        series_id:
+          type: "number"
+        entry_id:
+          type: "number"
+          description: "The entry being edited, so it is not used as its own history"
+        date:
+          type: "string"
+        km:
+          type: "number"
+        vehicle_category:
+          type: "string"
+          enum:
+            - "REPAIR"
+            - "SERVICE_VISIT"
+            - "TRIP"
+            - "FUEL"
+            - "UPGRADE"
+            - "INSPECTION"
+            - "BREAKDOWN"
+            - "OTHER"
+        lang:
+          type: "string"
+          example: "ro"
+          description: "App language, used when the notes are too short to tell"
+      required:
+        - "actions"
+        - "category"
+    JournalTextChangeDto:
+      type: "object"
+      properties:
+        before:
+          type: "string"
+        after:
+          type: "string"
+      required:
+        - "before"
+        - "after"
+    JournalAssistResultDto:
+      type: "object"
+      properties:
+        title:
+          type: "string"
+        content_json:
+          type: "object"
+        changes:
+          description: "Spelling/grammar fixes made"
+          type: "array"
+          items:
+            $ref: "#/components/schemas/JournalTextChangeDto"
+        tags:
+          nullable: true
+          type: "array"
+          items:
+            type: "string"
+        vehicle_category:
+          type: "string"
+          enum:
+            - "REPAIR"
+            - "SERVICE_VISIT"
+            - "TRIP"
+            - "FUEL"
+            - "UPGRADE"
+            - "INSPECTION"
+            - "BREAKDOWN"
+            - "OTHER"
+          nullable: true
+        linked_entry_ids:
+          description: "Earlier entries the generated text links to"
+          type: "array"
+          items:
+            type: "number"
+        quota:
+          $ref: "#/components/schemas/JournalQuotaDto"
+      required:
+        - "title"
+        - "content_json"
+        - "changes"
+        - "tags"
+        - "vehicle_category"
+        - "linked_entry_ids"
+        - "quota"
     VehicleCategoryDto:
       type: "object"
       properties:
@@ -6003,6 +6308,25 @@ components:
       required:
         - "value"
         - "label"
+    BlogSeriesPartDto:
+      type: "object"
+      properties:
+        id:
+          type: "number"
+        title:
+          type: "string"
+        date:
+          type: "string"
+        status:
+          type: "string"
+          enum:
+            - "DRAFT"
+            - "PUBLISHED"
+      required:
+        - "id"
+        - "title"
+        - "date"
+        - "status"
     BlogTagDto:
       type: "object"
       properties:
@@ -6028,9 +6352,13 @@ components:
         url:
           type: "string"
           example: "/uploads/blog/photo.jpg"
+        caption:
+          type: "string"
+          nullable: true
       required:
         - "id"
         - "url"
+        - "caption"
     BlogEntryDto:
       type: "object"
       properties:
@@ -6118,6 +6446,18 @@ components:
           type: "number"
           example: 450
           nullable: true
+        series_id:
+          type: "number"
+          nullable: true
+        series_title:
+          type: "string"
+          nullable: true
+        series_parts:
+          nullable: true
+          description: "Oldest first; only on a single entry"
+          type: "array"
+          items:
+            $ref: "#/components/schemas/BlogSeriesPartDto"
         tags:
           type: "array"
           items:
@@ -6152,6 +6492,9 @@ components:
         - "vehicle_category"
         - "km"
         - "price"
+        - "series_id"
+        - "series_title"
+        - "series_parts"
         - "tags"
         - "images"
         - "created_at"
@@ -6215,6 +6558,10 @@ components:
         car_id:
           type: "number"
           example: 1
+        series_id:
+          type: "number"
+          nullable: true
+          description: "A series of the same car (vehicle entries only)"
         vehicle_category:
           type: "string"
           enum:
@@ -6238,6 +6585,11 @@ components:
             $ref: "#/components/schemas/CreateBlogTagDto"
         images:
           description: "Array of gallery image URLs"
+          type: "array"
+          items:
+            type: "string"
+        image_captions:
+          description: "Captions in the order of `images`; empty = none"
           type: "array"
           items:
             type: "string"
@@ -6282,6 +6634,10 @@ components:
           type: "string"
         car_id:
           type: "number"
+        series_id:
+          type: "number"
+          nullable: true
+          description: "A series of the same car (vehicle entries only)"
         vehicle_category:
           type: "string"
           enum:
@@ -6302,6 +6658,11 @@ components:
           items:
             $ref: "#/components/schemas/CreateBlogTagDto"
         images:
+          type: "array"
+          items:
+            type: "string"
+        image_captions:
+          description: "Captions in the order of `images`; empty = none"
           type: "array"
           items:
             type: "string"
@@ -6908,6 +7269,10 @@ components:
         globalDailyBudgetUsd:
           type: "number"
         warnPercent:
+          type: "number"
+        journalGenerateDaily:
+          type: "number"
+        journalGenerateWeekly:
           type: "number"
     UpdateAiUserLimitDto:
       type: "object"
