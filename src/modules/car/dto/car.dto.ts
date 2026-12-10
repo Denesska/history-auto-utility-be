@@ -48,6 +48,10 @@ export class CarDto {
   @IsOptional()
   fuel_type?: FuelType | null;
 
+  @ApiProperty({ example: 18.8, required: false, nullable: true, description: 'Usable (net) battery capacity in kWh' })
+  @IsOptional()
+  battery_capacity_kwh?: number | null;
+
   @ApiProperty({ example: 'MANUAL', enum: TransmissionType })
   @IsOptional()
   transmission?: TransmissionType | null;

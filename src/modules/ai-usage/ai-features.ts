@@ -1,4 +1,4 @@
-export const AI_FEATURES = ['document_extract', 'identity_extract', 'maintenance_category', 'maintenance_invoice_extract', 'vehicle_silhouette', 'journal_correct', 'journal_layout', 'journal_generate'] as const;
+export const AI_FEATURES = ['document_extract', 'identity_extract', 'maintenance_category', 'maintenance_invoice_extract', 'vehicle_silhouette', 'journal_correct', 'journal_layout', 'journal_generate', 'battery_lookup'] as const;
 
 export type AiFeature = (typeof AI_FEATURES)[number];
 

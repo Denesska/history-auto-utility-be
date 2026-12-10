@@ -10,6 +10,16 @@ import { SupplierService } from '../supplier/supplier.service';
 import { ExchangeRateService } from '../exchange-rate/exchange-rate.service';
 import { deriveCategoryFromItems } from './plan-item.catalog';
 import { sanitizeCustomItems } from './custom-items.util';
+import { ChargingLoss, NO_CHARGING_LOSS, computeChargingLoss } from './import/charging-loss';
+import { BmwChargingCommitDto } from './dto/bmw-charging-import.dto';
+import {
+    BMW_IMPORT_INVALID_FILE, BmwMissingField, bmwError, estimateBatteryCapacity, estimateRows, isNoEnergySession, parseBmwChargingFile,
+} from './import/bmw-charging.parser';
+
+/** import_source value of records created from a MyBMW charging export. */
+export const IMPORT_SOURCE_MYBMW = 'MYBMW';
+/** Two plug-in times closer than this are the same charging session. */
+const DUPLICATE_WINDOW_MS = 2 * 60 * 1000;
 
 export type MaintenanceRecordWithParts = MaintenanceRecord & { parts: MaintenancePart[]; plan_items: PlanItemKey[] };
 
@@ -91,7 +101,184 @@ export class MaintenanceRecordService {
         });
         await this._syncLastOilService(record.car_id);
         await this._syncActualMileage(record.car_id, record.mileage);
-        return this._attachConsumptionSingle(withPlanItems(record));
+        return this._withChargingLossOne(await this._attachConsumptionSingle(withPlanItems(record)));
+    }
+
+    /** Adds the computed charging-loss fields. One car query per call (distinct car ids), never per record. */
+    private async _withChargingLoss<T extends MaintenanceRecord>(records: T[]): Promise<(T & ChargingLoss)[]> {
+        const carIds = [...new Set(records.map(r => r.car_id))];
+        const cars = carIds.length
+            ? await this.prisma.car.findMany({ where: { id: { in: carIds } }, select: { id: true, battery_capacity_kwh: true } })
+            : [];
+        const capacity = new Map(cars.map(c => [c.id, c.battery_capacity_kwh]));
+        return records.map(r => ({
+            ...r,
+            ...(r.energy_kwh != null
+                ? computeChargingLoss({ energy_kwh: r.energy_kwh, estimated_fields: r.estimated_fields, soc_start: r.soc_start, soc_end: r.soc_end, capacity_kwh: capacity.get(r.car_id) })
+                : NO_CHARGING_LOSS),
+        }));
+    }
+
+    private async _withChargingLossOne<T extends MaintenanceRecord>(record: T): Promise<T & ChargingLoss> {
+        return (await this._withChargingLoss([record]))[0];
+    }
+
+    // ------------------------------------------------------------------ MyBMW charging import
+
+    /** Header-only read of a MyBMW file + the cars the user could import it into in the CURRENT account context
+     * (carAccess.getAccessibleCarIds is context-aware: personal = own + shared, business = active org's cars). Writes nothing. */
+    async identifyBmwCharging(file: Express.Multer.File | undefined, userId: number) {
+        if (!file?.buffer?.length) throw bmwError(BMW_IMPORT_INVALID_FILE);
+        const parsed = await parseBmwChargingFile(file.buffer);
+        const fileSuffix = parsed.file_vin_suffix;
+
+        const ids = await this.carAccess.getAccessibleCarIds(userId);
+        const cars = ids.length
+            ? await this.prisma.car.findMany({
+                where: { id: { in: ids } },
+                select: { id: true, make: true, model: true, year: true, license_plate: true, vin: true, fuel_type: true },
+                orderBy: { id: 'asc' },
+            })
+            : [];
+        const out = cars
+            .map(c => {
+                const suffix = c.vin && c.vin.length >= 4 ? c.vin.slice(-4).toUpperCase() : null;
+                return {
+                    id: c.id,
+                    label: `${c.make} ${c.model}${c.year ? ` (${c.year})` : ''}`.trim() || c.license_plate || `#${c.id}`,
+                    vin_suffix: suffix,
+                    fuel_type: c.fuel_type ?? null,
+                    matches_vin: !!(fileSuffix && suffix && fileSuffix === suffix),
+                };
+            })
+            .filter(c => c.fuel_type === 'ELECTRIC' || c.fuel_type === 'PLUGIN_HYBRID' || c.matches_vin);
+        return {
+            file_vin_suffix: fileSuffix,
+            file_car_label: parsed.file_car_label,
+            period_label: parsed.period_label,
+            row_count: parsed.rows.filter(r => !isNoEnergySession(r)).length,
+            cars: out,
+        };
+    }
+
+    /** Existing charging records of the car whose service_date is within +-2 min of any of `dates` (candidate duplicates). */
+    private async findChargingNear(carId: number, dates: Date[]): Promise<MaintenanceRecord[]> {
+        if (!dates.length) return [];
+        const ms = dates.map(d => d.getTime());
+        return this.prisma.maintenanceRecord.findMany({
+            where: {
+                car_id: carId,
+                service_type: 'ALIMENTARE',
+                OR: [{ energy_kwh: { not: null } }, { import_source: IMPORT_SOURCE_MYBMW }],
+                service_date: { gte: new Date(Math.min(...ms) - DUPLICATE_WINDOW_MS), lte: new Date(Math.max(...ms) + DUPLICATE_WINDOW_MS) },
+            },
+        });
+    }
+
+    private matchDuplicate(existing: MaintenanceRecord[], at: Date, mileage: number | null): MaintenanceRecord | undefined {
+        return existing.find(e =>
+            Math.abs(e.service_date.getTime() - at.getTime()) <= DUPLICATE_WINDOW_MS &&
+            (mileage == null || e.mileage == null || e.mileage === mileage));
+    }
+
+    /** Parses a MyBMW charging xlsx and returns the rows + estimates + duplicates. Writes nothing. */
+    async previewBmwCharging(file: Express.Multer.File | undefined, carId: number, capacityOverride: number | null, userId: number) {
+        if (!file?.buffer?.length) throw bmwError(BMW_IMPORT_INVALID_FILE);
+        await this.carAccess.assertHasAccess(carId, userId);
+        const car = await this.prisma.car.findUnique({ where: { id: carId }, select: { vin: true, battery_capacity_kwh: true } });
+
+        const parsed = await parseBmwChargingFile(file.buffer);
+        // Zero-charge sessions never reach the preview, nor the capacity median.
+        const kept = parsed.rows.filter(r => !isNoEnergySession(r));
+        const ignoredNoEnergy = parsed.rows.length - kept.length;
+        // "Wall kWh per 100%": client override -> median of the file's own energy/ΔSoC -> the car's usable capacity.
+        const capacity = estimateBatteryCapacity(kept, capacityOverride) ?? car?.battery_capacity_kwh ?? null;
+        const estimated = estimateRows(kept, capacity);
+        const existing = await this.findChargingNear(carId, kept.map(r => r.plugged_at));
+
+        const carSuffix = car?.vin && car.vin.length >= 4 ? car.vin.slice(-4).toUpperCase() : null;
+        return {
+            file_vin_suffix: parsed.file_vin_suffix,
+            car_vin_suffix: carSuffix,
+            vin_mismatch: !!(parsed.file_vin_suffix && carSuffix && parsed.file_vin_suffix !== carSuffix),
+            file_car_label: parsed.file_car_label,
+            period_label: parsed.period_label,
+            battery_capacity_kwh: capacity,
+            car_battery_capacity_kwh: car?.battery_capacity_kwh ?? null,
+            rows: estimated.map((r, i) => ({
+                row_index: i,
+                plugged_at: r.plugged_at.toISOString(),
+                unplugged_at: r.unplugged_at ? r.unplugged_at.toISOString() : null,
+                mileage: r.mileage,
+                soc_start: r.soc_start,
+                soc_end: r.soc_end,
+                location_name: r.location_name,
+                address: r.address,
+                energy_kwh: r.energy_kwh,
+                cost: r.cost,
+                currency: r.currency,
+                tariff_per_kwh: r.tariff_per_kwh,
+                duration_minutes: r.duration_minutes,
+                estimated_energy_kwh: r.estimated_energy_kwh,
+                estimated_cost: r.estimated_cost,
+                missing: r.missing,
+                ...computeChargingLoss({ energy_kwh: r.energy_kwh, soc_start: r.soc_start, soc_end: r.soc_end, capacity_kwh: car?.battery_capacity_kwh }),
+                duplicate_of_record_id: this.matchDuplicate(existing, r.plugged_at, r.mileage)?.id ?? null,
+            })),
+            skipped_rows: parsed.skipped_rows,
+            ignored_no_energy: ignoredNoEnergy,
+        };
+    }
+
+    /** Creates ALIMENTARE charging records from the (user-reviewed) import rows; duplicates are skipped. */
+    async commitBmwCharging(dto: BmwChargingCommitDto, userId: number): Promise<{ created: number; skipped_duplicates: number }> {
+        await this.carAccess.assertHasAccess(dto.car_id, userId);
+        const dates = dto.rows.map(r => new Date(r.service_date));
+        const existing = await this.findChargingNear(dto.car_id, dates);
+
+        const toCreate: { row: BmwChargingCommitDto['rows'][number]; at: Date }[] = [];
+        let skipped = 0;
+        dto.rows.forEach((row, i) => {
+            const at = dates[i];
+            // Also dedupe inside the batch itself (same session listed twice).
+            const dupInBatch = toCreate.some(c => Math.abs(c.at.getTime() - at.getTime()) <= DUPLICATE_WINDOW_MS && (c.row.mileage ?? null) === (row.mileage ?? null));
+            if (dupInBatch || this.matchDuplicate(existing, at, row.mileage ?? null)) skipped++;
+            else toCreate.push({ row, at });
+        });
+
+        const data = [];
+        for (const { row, at } of toCreate) {
+            const missing = new Set<BmwMissingField>(row.missing_fields);
+            if (row.cost == null) missing.add('cost');
+            if (row.energy_kwh == null) missing.add('energy_kwh');
+            const cost = row.cost ?? 0;
+            data.push({
+                car_id: dto.car_id,
+                service_date: at,
+                mileage: row.mileage ?? null,
+                description: row.description,
+                service_type: 'ALIMENTARE' as const,
+                service_category: ServiceCategory.COMBUSTIBIL,
+                cost,
+                currency: normalizeCurrency(row.currency),
+                ...(await this.convertCost(cost, row.currency, at)),
+                energy_kwh: row.energy_kwh ?? null,
+                notes: row.notes ?? null,
+                estimated_fields: [...new Set(row.estimated_fields)],
+                missing_fields: [...missing],
+                soc_start: row.soc_start ?? null,
+                soc_end: row.soc_end ?? null,
+                import_source: IMPORT_SOURCE_MYBMW,
+                is_company_expense: dto.is_company_expense === true,
+            });
+        }
+
+        if (data.length) {
+            await this.prisma.$transaction(data.map(d => this.prisma.maintenanceRecord.create({ data: d })));
+            const maxMileage = Math.max(...data.map(d => d.mileage ?? -1));
+            if (maxMileage >= 0) await this._syncActualMileage(dto.car_id, maxMileage);
+        }
+        return { created: data.length, skipped_duplicates: skipped };
     }
 
     async getMaintenanceRecord(id: number, userId: number): Promise<MaintenanceRecordWithParts | null> {
@@ -101,7 +288,7 @@ export class MaintenanceRecordService {
         });
         if (!record) return null;
         await this.assertAccessOrNotFound(record.car_id, userId);
-        return withPlanItems(record);
+        return this._withChargingLossOne(withPlanItems(record));
     }
 
     async updateMaintenanceRecord(id: number, data: UpdateMaintenanceRecordDto, userId: number): Promise<MaintenanceRecordWithParts> {
@@ -160,7 +347,7 @@ export class MaintenanceRecordService {
         });
         await this._syncLastOilService(record.car_id);
         await this._syncActualMileage(record.car_id, record.mileage);
-        return this._attachConsumptionSingle(withPlanItems(record));
+        return this._withChargingLossOne(await this._attachConsumptionSingle(withPlanItems(record)));
     }
 
     async deleteMaintenanceRecord(id: number, userId: number): Promise<MaintenanceRecord> {
@@ -313,7 +500,7 @@ export class MaintenanceRecordService {
             where: { car_id: carId },
             include: RECORD_INCLUDE,
         });
-        return this._withAttachmentMeta(records.map(withPlanItems));
+        return this._withChargingLoss(await this._withAttachmentMeta(records.map(withPlanItems)));
     }
 
     async getAllByUser(userId: number): Promise<MaintenanceRecordWithMeta[]> {
@@ -322,7 +509,7 @@ export class MaintenanceRecordService {
             where: { car_id: { in: carIds } },
             include: RECORD_INCLUDE,
         });
-        return this._withAttachmentMeta(records.map(withPlanItems));
+        return this._withChargingLoss(await this._withAttachmentMeta(records.map(withPlanItems)));
     }
 
     // Attachments live in the generic uploaded_files table (not a Prisma
@@ -430,6 +617,19 @@ export class MaintenanceRecordService {
         if (!previous) return undefined;
         const distance = record.mileage - previous.mileage!;
         if (distance <= 0) return undefined;
+
+        // A charge whose kWh is absent in the import source (missing_fields) sits somewhere in this
+        // span: the km are real but its energy isn't counted, so kWh/100km would be understated.
+        const gapInChain = allRecords.some(r =>
+            r.id !== record.id &&
+            r.car_id === record.car_id &&
+            r.service_type === 'ALIMENTARE' &&
+            r.mileage != null &&
+            r.mileage >= previous.mileage! &&
+            r.mileage < record.mileage! &&
+            (r.missing_fields ?? []).includes('energy_kwh'),
+        );
+        if (gapInChain || (previous.missing_fields ?? []).includes('energy_kwh')) return undefined;
 
         return Math.round((record.energy_kwh / distance) * 100 * 10) / 10;
     }

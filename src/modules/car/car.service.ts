@@ -628,6 +628,7 @@ export class CarService {
       year: car.year,
       license_plate: car.license_plate,
       fuel_type: car.fuel_type,
+      battery_capacity_kwh: car.battery_capacity_kwh,
       transmission: car.transmission,
       drivetrain: car.drivetrain,
       engine_oil_viscosity: car.engine_oil_viscosity,
