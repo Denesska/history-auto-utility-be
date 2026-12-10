@@ -9,7 +9,7 @@ import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
-import { v4 as uuid } from 'uuid';
+import { randomUUID as uuid } from 'crypto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RequestWithUser } from '../auth/express-request.interface';
 import { BlogService } from './blog.service';
@@ -17,6 +17,11 @@ import { CreateBlogEntryDto } from './dto/create-blog-entry.dto';
 import { UpdateBlogEntryDto } from './dto/update-blog-entry.dto';
 import { GetBlogEntriesDto } from './dto/get-blog-entries.dto';
 import { BlogEntryDto, VehicleCategoryDto } from './dto/blog-entry.dto';
+import { BlogSeriesService } from './blog-series.service';
+import { BlogSeriesDto, CreateBlogSeriesDto, GetBlogSeriesDto, RenameBlogSeriesDto } from './dto/blog-series.dto';
+import { JournalAssistService } from './ai/journal-assist.service';
+import { JournalQuotaService } from './ai/journal-quota.service';
+import { JournalAssistDto, JournalAssistResultDto, JournalQuotaDto } from './dto/journal-assist.dto';
 
 const blogImageStorage = diskStorage({
   destination: './uploads/blog',
@@ -37,7 +42,57 @@ const blogImageFilter = (_req: any, file: Express.Multer.File, cb: any) => {
 @Feature('journal')
 @Controller('blog')
 export class BlogController {
-  constructor(private readonly blogService: BlogService) {}
+  constructor(
+    private readonly blogService: BlogService,
+    private readonly seriesService: BlogSeriesService,
+    private readonly assistService: JournalAssistService,
+    private readonly quotaService: JournalQuotaService,
+  ) {}
+
+  // Series and assistant routes must stay above `:id`.
+
+  @Get('series')
+  @ApiOperation({ summary: "The user's journal series, optionally for one car" })
+  @ApiResponse({ status: 200, type: [BlogSeriesDto] })
+  getSeries(@Req() req: RequestWithUser, @Query() filters: GetBlogSeriesDto): Promise<BlogSeriesDto[]> {
+    return this.seriesService.list(req.user.id, filters.car_id);
+  }
+
+  @Post('series')
+  @ApiResponse({ status: 201, type: BlogSeriesDto })
+  createSeries(@Req() req: RequestWithUser, @Body() dto: CreateBlogSeriesDto): Promise<BlogSeriesDto> {
+    return this.seriesService.create(req.user.id, dto);
+  }
+
+  @Put('series/:id')
+  @ApiResponse({ status: 200, type: BlogSeriesDto })
+  renameSeries(
+    @Param('id') id: string,
+    @Req() req: RequestWithUser,
+    @Body() dto: RenameBlogSeriesDto,
+  ): Promise<BlogSeriesDto> {
+    return this.seriesService.rename(Number(id), req.user.id, dto.title);
+  }
+
+  @Delete('series/:id')
+  @ApiOperation({ summary: 'Delete a series; its entries are kept' })
+  deleteSeries(@Param('id') id: string, @Req() req: RequestWithUser): Promise<void> {
+    return this.seriesService.remove(Number(id), req.user.id);
+  }
+
+  @Get('ai/quota')
+  @ApiOperation({ summary: 'Whole-post generations left today and this week' })
+  @ApiResponse({ status: 200, type: JournalQuotaDto })
+  getAiQuota(@Req() req: RequestWithUser): Promise<JournalQuotaDto> {
+    return this.quotaService.getQuota(req.user.id);
+  }
+
+  @Post('ai/assist')
+  @ApiOperation({ summary: 'Proposes a corrected, laid out or generated version of a draft. Saves nothing.' })
+  @ApiResponse({ status: 201, type: JournalAssistResultDto })
+  assist(@Req() req: RequestWithUser, @Body() dto: JournalAssistDto): Promise<JournalAssistResultDto> {
+    return this.assistService.assist(req.user.id, dto);
+  }
 
   @Post('images')
   @ApiOperation({ summary: 'Upload a blog image' })

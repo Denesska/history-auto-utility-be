@@ -15,6 +15,20 @@ export function isMobileLoginOrigin(origin: string | undefined): boolean {
   return !!origin && (MOBILE_ORIGINS as readonly string[]).includes(origin);
 }
 
+// Custom URL scheme the iOS app registers (CFBundleURLTypes; equals the bundle
+// id). The iOS login origin is capacitor://localhost, which is Capacitor's
+// internal WebView scheme: SFSafariViewController can't hand it back to the app,
+// so the OAuth return goes through this scheme instead.
+export const IOS_APP_URL_SCHEME = 'ro.denhau.hau';
+
+// Base URL the OAuth callback redirects back to. Only the iOS origin is remapped
+// (to `<scheme>://`, so `${base}/auth/token` becomes `<scheme>:///auth/token`:
+// empty host, pathname /auth/token); Android (https://localhost), web and the
+// default FE base URL are returned untouched.
+export function mobileReturnBase(origin: string): string {
+  return origin === 'capacitor://localhost' ? `${IOS_APP_URL_SCHEME}://` : origin;
+}
+
 // Generic password assigned to every company-created account at creation and
 // on every password reset — shown once to the Director/Owner/Fleet Admin who
 // created or reset it, never emailed. The account can't do anything useful

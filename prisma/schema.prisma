@@ -1,8 +1,8 @@
 // prisma/schema.prisma
 
+// Connection URL is not set here in Prisma 7 — see prisma.config.ts (CLI/Migrate) and PrismaService (runtime, via @prisma/adapter-pg).
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 generator client {
@@ -37,6 +37,7 @@ model User {
   car_accesses         CarUserAccess[]         @relation("UserAccesses")
   invitations          CarUserAccess[]         @relation("InvitedBy")
   blog_entries         BlogEntry[]
+  blog_series          BlogSeries[]
   uploaded_files       UploadedFile[]
   settings             UserSettings?
   deadline_orders      CarDeadlineOrder[]
@@ -134,6 +135,7 @@ model Car {
   photos                    CarPhoto[]
   access_entries            CarUserAccess[]
   blog_entries              BlogEntry[]
+  blog_series               BlogSeries[]
   deadline_orders           CarDeadlineOrder[]
   reminders_sent            DocumentReminderSent[]
   maintenance_reminders_sent MaintenanceReminderSent[]
@@ -707,6 +709,8 @@ model BlogEntry {
   cover_gradient   String?
   cover_image_url  String?
   car_id           Int?
+  /// Optional "story" the entry belongs to (e.g. a restoration told over several posts).
+  series_id        Int?
   vehicle_category VehicleEntryCategory?
   km               Int?
   price            Float?
@@ -714,6 +718,7 @@ model BlogEntry {
   updated_at       DateTime              @updatedAt
   user             User                  @relation(fields: [user_id], references: [id])
   car              Car?                  @relation(fields: [car_id], references: [id], onDelete: SetNull)
+  series           BlogSeries?           @relation(fields: [series_id], references: [id], onDelete: SetNull)
   tags             BlogTag[]
   images           BlogImage[]
 
@@ -721,6 +726,22 @@ model BlogEntry {
   @@index([car_id])
   @@index([slug])
   @@index([status])
+  @@index([series_id])
+}
+
+// A user's series of vehicle journal entries about one car. Parts are ordered by entry date.
+model BlogSeries {
+  id         Int         @id @default(autoincrement())
+  user_id    Int
+  car_id     Int
+  title      String
+  created_at DateTime    @default(now())
+  updated_at DateTime    @updatedAt
+  user       User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  car        Car         @relation(fields: [car_id], references: [id], onDelete: Cascade)
+  entries    BlogEntry[]
+
+  @@index([user_id, car_id])
 }
 
 model BlogTag {
@@ -735,6 +756,8 @@ model BlogImage {
   id            Int       @id @default(autoincrement())
   blog_entry_id Int
   url           String
+  /// Written by the author only; shown under the photo wherever it appears.
+  caption       String?
   blog_entry    BlogEntry @relation(fields: [blog_entry_id], references: [id], onDelete: Cascade)
 }
 
@@ -1183,7 +1206,7 @@ model AiUsage {
   id              Int      @id @default(autoincrement())
   user_id         Int?
   organization_id Int?
-  feature         String   // 'document_extract' | 'identity_extract' | 'maintenance_category' | 'maintenance_invoice_extract' | 'vehicle_silhouette'
+  feature         String   // 'document_extract' | 'identity_extract' | 'maintenance_category' | 'maintenance_invoice_extract' | 'vehicle_silhouette' | 'journal_correct' | 'journal_layout' | 'journal_generate'
   provider        String   // 'gemini' | 'anthropic' | 'cloudflare' | 'cache' | 'none'
   model           String?
   input_tokens    Int      @default(0)
@@ -1220,6 +1243,9 @@ model AiSettings {
   user_monthly_budget_usd Decimal  @default(5.00) @db.Decimal(10, 4)
   global_daily_budget_usd Decimal  @default(10.00) @db.Decimal(10, 4)
   warn_percent            Int      @default(80)
+  /// Journal "write the whole post" generations allowed per user, per Bucharest day / week.
+  journal_generate_daily  Int      @default(3)
+  journal_generate_weekly Int      @default(7)
   updated_at              DateTime @updatedAt
 }
 

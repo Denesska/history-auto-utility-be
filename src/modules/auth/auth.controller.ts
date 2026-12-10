@@ -31,6 +31,7 @@ import {
   ALLOWED_LOGIN_ORIGINS,
   DEV_BYPASS_USER,
   isMobileLoginOrigin,
+  mobileReturnBase,
 } from './auth.constants';
 import { Scope } from '../../common/context/scope.decorator';
 import { SessionContext } from '../../common/context/session-context';
@@ -122,7 +123,7 @@ export class AuthController {
     // Company-managed accounts never get a personal environment. Reported to
     // the frontend as a query param on the login page (no tokens issued).
     if (contextType === 'personal' && user.is_company_managed) {
-      res.redirect(`${feBaseUrl}/auth/login?error=company_account_personal_login`);
+      res.redirect(`${mobileReturnBase(feBaseUrl)}/auth/login?error=company_account_personal_login`);
       return;
     }
 
@@ -134,7 +135,7 @@ export class AuthController {
     res.cookie('access_token', accessToken, this.cookieConfig);
 
     if (isMobileLoginOrigin(loginOrigin)) {
-      res.redirect(`${feBaseUrl}/auth/token?token=${encodeURIComponent(accessToken)}`);
+      res.redirect(`${mobileReturnBase(feBaseUrl)}/auth/token?token=${encodeURIComponent(accessToken)}`);
       return;
     }
 

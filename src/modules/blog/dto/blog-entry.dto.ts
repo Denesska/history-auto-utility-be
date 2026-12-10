@@ -20,6 +20,16 @@ export class BlogImageDto {
 
   @ApiProperty({ example: '/uploads/blog/photo.jpg' })
   url: string;
+
+  @ApiProperty({ nullable: true })
+  caption: string | null;
+}
+
+export class BlogSeriesPartDto {
+  @ApiProperty() id: number;
+  @ApiProperty() title: string;
+  @ApiProperty() date: string;
+  @ApiProperty({ enum: BlogStatus }) status: BlogStatus;
 }
 
 export class BlogEntryDto {
@@ -79,6 +89,15 @@ export class BlogEntryDto {
 
   @ApiProperty({ example: 450.0, nullable: true })
   price: number | null;
+
+  @ApiProperty({ nullable: true })
+  series_id: number | null;
+
+  @ApiProperty({ nullable: true })
+  series_title: string | null;
+
+  @ApiProperty({ type: [BlogSeriesPartDto], nullable: true, description: 'Oldest first; only on a single entry' })
+  series_parts: BlogSeriesPartDto[] | null;
 
   @ApiProperty({ type: [BlogTagDto] })
   tags: BlogTagDto[];
