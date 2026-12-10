@@ -100,6 +100,8 @@ model Car {
   year                      Int?
   license_plate             String?
   fuel_type                 FuelType?
+  // Usable (net) battery capacity, kWh — set by the user or picked from the online lookup. Used to split a charge into energy that reached the battery vs. charging losses.
+  battery_capacity_kwh      Float?
   transmission              TransmissionType?
   // Which axles are driven — decides whether a differential-oil Plan item applies.
   drivetrain                DrivetrainType?
@@ -456,6 +458,14 @@ model MaintenanceRecord {
   parts_cost          Float?
   parts_cost_currency String?
   notes              String?           @db.Text
+  // Bulk-import provenance (e.g. "MYBMW" charging export). estimated_fields: values the app estimated
+  // (energy_kwh | cost); missing_fields: values absent in the source and left empty (cost then stored as 0).
+  estimated_fields   String[]          @default([])
+  missing_fields     String[]          @default([])
+  import_source      String?
+  // Battery level (0..1) at plug-in / unplug, when the source provides it (MyBMW import).
+  soc_start          Float?
+  soc_end            Float?
   created_at         DateTime          @default(now())
   car                Car               @relation(fields: [car_id], references: [id], onDelete: Cascade)
   parts              MaintenancePart[]

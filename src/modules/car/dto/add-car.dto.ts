@@ -1,6 +1,6 @@
-import { IsInt, IsNumber, IsOptional, IsString, IsEnum, IsDateString, IsIn } from 'class-validator';
+import { IsInt, IsNumber, Min, Max, IsOptional, IsString, IsEnum, IsDateString, IsIn } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { DrivetrainType, FuelType, TransmissionType } from '@prisma/client';
 import { OIL_VISCOSITIES } from '../../maintenance-record/plan-item.catalog';
 
@@ -49,6 +49,15 @@ export class AddCarDto {
   @IsEnum(FuelType)
   @IsOptional()
   readonly fuel_type?: FuelType;
+
+  @ApiProperty({ example: 18.8, required: false, nullable: true, description: 'Usable (net) battery capacity in kWh (EV / plug-in hybrid)' })
+  // multipart/form-data can only carry strings: '' / 'null' means "clear the value".
+  @Transform(({ value }) => (value === '' || value === 'null' || value === null ? null : Number(value)))
+  @IsNumber()
+  @Min(1)
+  @Max(300)
+  @IsOptional()
+  readonly battery_capacity_kwh?: number | null;
 
   @ApiProperty({ example: 'MANUAL', enum: TransmissionType })
   @IsEnum(TransmissionType)

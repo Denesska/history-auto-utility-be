@@ -11,6 +11,7 @@ export class CarEntity implements Car {
   year: number;
   license_plate: string;
   fuel_type: FuelType | null;
+  battery_capacity_kwh: number | null;
   transmission: TransmissionType | null;
   drivetrain: DrivetrainType | null;
   engine_oil_viscosity: string | null;

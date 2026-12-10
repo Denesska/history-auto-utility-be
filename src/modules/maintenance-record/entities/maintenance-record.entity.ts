@@ -28,4 +28,9 @@ export class MaintenanceRecordEntity implements MaintenanceRecord {
     custom_items: string[];
     supplier_id: number | null;
     service_name: string | null;
+    estimated_fields: string[];
+    missing_fields: string[];
+    import_source: string | null;
+    soc_start: number | null;
+    soc_end: number | null;
 }

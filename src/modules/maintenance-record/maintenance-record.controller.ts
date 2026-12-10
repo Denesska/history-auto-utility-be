@@ -10,12 +10,13 @@ import {
   Post,
   Put,
   Req,
+  UploadedFile,
   ServiceUnavailableException,
   UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { RequestWithUser } from '../auth/express-request.interface';
 import { MaintenanceRecordService } from './maintenance-record.service';
@@ -38,6 +39,8 @@ import {
   CategorySuggestionServiceUnavailableError,
 } from './category-suggestion.service';
 import { InvoiceExtractionService } from './invoice-extraction/invoice-extraction.service';
+import { BmwChargingCommitDto, BmwChargingCommitResultDto } from './dto/bmw-charging-import.dto';
+import { BMW_IMPORT_FILE_TOO_LARGE, bmwError } from './import/bmw-charging.parser';
 import { InvoiceExtractionResultDto } from './invoice-extraction/invoice-extraction.dto';
 
 @ApiTags('maintenance-record')
@@ -115,6 +118,59 @@ export class MaintenanceRecordController {
       }
       throw err;
     }
+  }
+
+  @Post('import/bmw-charging/preview')
+  @ApiOperation({
+    summary: 'Preview a MyBMW charging-history xlsx import for a car (parses + estimates + flags duplicates, writes nothing)',
+    description: 'Errors carry a stable `code` in the body: BMW_IMPORT_INVALID_FILE, BMW_IMPORT_NO_ROWS, BMW_IMPORT_FILE_TOO_LARGE.',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file', 'car_id'],
+      properties: {
+        file: { type: 'string', format: 'binary' },
+        car_id: { type: 'integer' },
+        battery_capacity_kwh: { type: 'number', description: 'Optional override of the estimated battery capacity.' },
+      },
+    },
+  })
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })) // hard transport cap; the 2 MB product limit is enforced below so the error carries a stable code
+  async previewBmwCharging(
+    @Req() req: RequestWithUser,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() body: { car_id?: string; battery_capacity_kwh?: string },
+  ) {
+    if (file && file.size > 2 * 1024 * 1024) throw bmwError(BMW_IMPORT_FILE_TOO_LARGE);
+    const carId = Number(body?.car_id);
+    if (!Number.isInteger(carId)) throw new BadRequestException('car_id must be an integer.');
+    const cap = body?.battery_capacity_kwh ? Number(String(body.battery_capacity_kwh).replace(',', '.')) : null;
+    return this.maintenanceRecordService.previewBmwCharging(file, carId, cap != null && Number.isFinite(cap) && cap > 0 ? cap : null, req.user.id);
+  }
+
+  @Post('import/bmw-charging/identify')
+  @ApiOperation({
+    summary: 'Read the header of a MyBMW charging xlsx and list the cars it could be imported into (writes nothing)',
+    description: 'Cars = those accessible in the current account context, electric / plug-in hybrid, plus any car whose VIN suffix matches the file. Same error codes as preview.',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } })
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })) // 2 MB product limit enforced below (stable error code)
+  async identifyBmwCharging(@Req() req: RequestWithUser, @UploadedFile() file: Express.Multer.File) {
+    if (file && file.size > 2 * 1024 * 1024) throw bmwError(BMW_IMPORT_FILE_TOO_LARGE);
+    return this.maintenanceRecordService.identifyBmwCharging(file, req.user.id);
+  }
+
+  @Post('import/bmw-charging/commit')
+  @ApiOperation({ summary: 'Create the reviewed MyBMW charging rows as ALIMENTARE records (duplicates skipped server-side)' })
+  @ApiResponse({ status: 201, type: BmwChargingCommitResultDto })
+  async commitBmwCharging(
+    @Req() req: RequestWithUser,
+    @Body() dto: BmwChargingCommitDto,
+  ): Promise<BmwChargingCommitResultDto> {
+    return this.maintenanceRecordService.commitBmwCharging(dto, req.user.id);
   }
 
   @Get('all')
