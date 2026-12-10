@@ -137,4 +137,44 @@ export class MaintenanceRecordDto {
     @IsString()
     @ApiPropertyOptional({ example: 'Auto Service Popescu', nullable: true, description: 'Free-text workshop name (personal records)' })
     readonly service_name?: string | null;
+
+    @IsOptional()
+    @IsArray()
+    @ApiPropertyOptional({ type: [String], example: ['cost'], description: 'Values estimated by the app on import (energy_kwh | cost)' })
+    readonly estimated_fields?: string[];
+
+    @IsOptional()
+    @IsArray()
+    @ApiPropertyOptional({ type: [String], example: ['energy_kwh'], description: 'Values absent in the import source and left empty (energy_kwh | cost)' })
+    readonly missing_fields?: string[];
+
+    @IsOptional()
+    @IsString()
+    @ApiPropertyOptional({ nullable: true, example: 'MYBMW', description: 'Set when the record was bulk-imported' })
+    readonly import_source?: string | null;
+
+    @IsOptional()
+    @IsNumber()
+    @ApiPropertyOptional({ nullable: true, example: 0.14, description: 'Battery level at plug-in (0..1), when known' })
+    readonly soc_start?: number | null;
+
+    @IsOptional()
+    @IsNumber()
+    @ApiPropertyOptional({ nullable: true, example: 1, description: 'Battery level at unplug (0..1), when known' })
+    readonly soc_end?: number | null;
+
+    @IsOptional()
+    @IsNumber()
+    @ApiPropertyOptional({ nullable: true, example: 16.2, description: 'Computed: kWh that reached the battery (needs car battery capacity + both SoC, delta >= 0.2, non-estimated energy)' })
+    readonly battery_energy_kwh?: number | null;
+
+    @IsOptional()
+    @IsNumber()
+    @ApiPropertyOptional({ nullable: true, example: 2.8, description: 'Computed: energy_kwh minus battery_energy_kwh; null when implausible (<0 or >50%)' })
+    readonly charging_loss_kwh?: number | null;
+
+    @IsOptional()
+    @IsNumber()
+    @ApiPropertyOptional({ nullable: true, example: 15, description: 'Computed: charging loss as % of energy_kwh' })
+    readonly charging_loss_pct?: number | null;
 }

@@ -17,6 +17,7 @@ import {
   UseInterceptors,
   BadRequestException,
   ForbiddenException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { CAR_CREATE_ROLES, CarService } from './car.service';
 import { AddCarDto } from './dto/add-car.dto';
@@ -29,6 +30,8 @@ import {
 } from '@nestjs/swagger';
 import { CarDto } from './dto/car.dto';
 import { UpdateCarDto } from './dto/update-car.dto';
+import { BatteryCapacityLookupService, BatteryLookupUnavailableError } from './battery-capacity-lookup.service';
+import { BatteryCapacityLookupRequestDto, BatteryCapacityLookupResultDto } from './battery-capacity-lookup.dto';
 import { RequestWithUser } from '../auth/express-request.interface';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { FilesInterceptor } from '@nestjs/platform-express';
@@ -60,7 +63,34 @@ const carPhotoFilter = (req: any, file: Express.Multer.File, cb: any) => {
 export class CarController {
   private readonly logger = new Logger(CarController.name);
 
-  constructor(private readonly carService: CarService) {}
+  constructor(
+    private readonly carService: CarService,
+    private readonly batteryLookup: BatteryCapacityLookupService,
+  ) {}
+
+  // Same scope as the car edit endpoints (class-level personal + business); no @Feature, like PUT /car.
+  @Post('battery-capacity/lookup')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Look up the usable battery capacity of an EV / plug-in hybrid online (AI + web search)' })
+  @ApiResponse({ status: 200, description: 'Matching battery variants (possibly empty).', type: BatteryCapacityLookupResultDto })
+  @ApiResponse({ status: 503, description: 'Lookup unavailable (code BATTERY_LOOKUP_UNAVAILABLE).' })
+  async lookupBatteryCapacity(
+    @Body() dto: BatteryCapacityLookupRequestDto,
+    @Req() req: RequestWithUser,
+  ): Promise<BatteryCapacityLookupResultDto> {
+    try {
+      return await this.batteryLookup.lookup(dto, req.user.id);
+    } catch (err) {
+      if (err instanceof BatteryLookupUnavailableError) {
+        throw new ServiceUnavailableException({
+          statusCode: 503,
+          code: 'BATTERY_LOOKUP_UNAVAILABLE',
+          message: 'Battery capacity lookup is temporarily unavailable.',
+        });
+      }
+      throw err;
+    }
+  }
 
   @Post()
   @ApiOperation({ summary: 'Create a new car' })
