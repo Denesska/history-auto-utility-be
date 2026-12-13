@@ -15,6 +15,7 @@ const DEFAULT_SETTINGS = {
     expiry_reminder_days: [7, 3, 1, 0],
     maintenance_reminders_enabled: true,
     currency: null as string | null,
+    trip_diary_enabled: true,
 };
 
 /** One entry of `UserSettings.navigation_prefs`, keyed per session context. */
@@ -54,6 +55,7 @@ export class UserSettingsService {
             expiry_reminder_days: settings.expiry_reminder_days,
             maintenance_reminders_enabled: settings.maintenance_reminders_enabled,
             currency: settings.currency,
+            trip_diary_enabled: settings.trip_diary_enabled,
         };
     }
 
@@ -71,6 +73,7 @@ export class UserSettingsService {
             expiry_reminder_days: settings.expiry_reminder_days,
             maintenance_reminders_enabled: settings.maintenance_reminders_enabled,
             currency: settings.currency,
+            trip_diary_enabled: settings.trip_diary_enabled,
         };
     }
 

@@ -47,4 +47,9 @@ export class UpdateUserSettingsDto {
     @IsString()
     @Matches(/^[A-Z]{3}$/)
     readonly currency?: string | null;
+
+    @ApiPropertyOptional({ example: true })
+    @IsOptional()
+    @IsBoolean()
+    readonly trip_diary_enabled?: boolean;
 }

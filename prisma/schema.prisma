@@ -10,146 +10,150 @@ generator client {
 }
 
 model User {
-  id                   Int                     @id @default(autoincrement())
-  google_id            String                  @unique
-  email                String                  @unique
-  first_name           String
-  last_name            String
-  picture              String
-  created_at           DateTime                @default(now())
+  id                            Int                       @id @default(autoincrement())
+  google_id                     String                    @unique
+  email                         String                    @unique
+  first_name                    String
+  last_name                     String
+  picture                       String
+  created_at                    DateTime                  @default(now())
   // Grants access to the /admin stats page. Set by hand in the DB, never via the API.
-  is_admin             Boolean                 @default(false)
+  is_admin                      Boolean                   @default(false)
   // Throttled — written by ActivityService's periodic flush, not on every request.
-  last_active_at       DateTime?
-  activity_days        UserActivityDay[]
-  cars                 Car[]
-  refresh_token        String?
+  last_active_at                DateTime?
+  activity_days                 UserActivityDay[]
+  cars                          Car[]
+  trips                         Trip[]
+  trip_expenses                 TripExpense[]
+  trip_moments                  TripMoment[]
+  refresh_token                 String?
   /// Set only for `is_company_managed` accounts — Google-identity accounts never have a password, they always log in via OAuth.
-  password_hash        String?
+  password_hash                 String?
   /// True right after creation or after a company-triggered reset — the account can only use the default password until it sets its own (see AuthService.changePassword).
   /// Short globally-unique login name (lowercase [a-z0-9], 3-20) of an `is_company_managed` account, e.g. `gandzde` — see OrganizationService.createLocalMember. Null for Google-identity accounts.
-  username             String?                 @unique
-  must_change_password Boolean                 @default(false)
+  username                      String?                   @unique
+  must_change_password          Boolean                   @default(false)
   /// True for an account created directly by a company (Director/Owner/Fleet Admin) rather than through Google sign-in — see OrganizationService.createLocalMember. Logs in with username+password (`/auth/local-login`), fully owned by the company that created it: they can reset its password or remove it outright (which also disables the account, see `disabled_at`).
-  is_company_managed   Boolean                 @default(false)
+  is_company_managed            Boolean                   @default(false)
   /// Set when the owning company removes one of its `is_company_managed` accounts — blocks login immediately (checked in JwtStrategy/AuthService). Never set on a Google-identity account.
-  disabled_at          DateTime?
-  car_accesses         CarUserAccess[]         @relation("UserAccesses")
-  invitations          CarUserAccess[]         @relation("InvitedBy")
-  blog_entries         BlogEntry[]
-  blog_series          BlogSeries[]
-  uploaded_files       UploadedFile[]
-  settings             UserSettings?
-  deadline_orders      CarDeadlineOrder[]
-  notifications        Notification[]
-  ai_usages            AiUsage[]
-  ai_user_limit        AiUserLimit?
-  push_tokens          PushToken[]
-  reminders_sent       DocumentReminderSent[]
-  maintenance_reminders_sent MaintenanceReminderSent[]
-  reminder_snoozes     ReminderSnooze[]
-  car_reminder_mutes   CarReminderMute[]
-  maintenance_settings CarMaintenanceSetting[]
-  maintenance_profiles MaintenanceProfile[]
-  sale_contracts       SaleContract[]
-  identity             UserIdentity?
-  organization_memberships       OrganizationMembership[] @relation("OrganizationMemberships")
-  organization_invitations_sent  OrganizationMembership[] @relation("OrganizationInvitedBy")
-  feature_interests               FeatureInterest[]
-  suppliers                       Supplier[]
-  driver_assignments               CarDriverAssignment[] @relation("DriverAssignments")
-  driver_assignments_made          CarDriverAssignment[] @relation("DriverAssignmentsMadeBy")
-  car_nicknames                    CarUserNickname[]
-  business_access_requests         BusinessAccessRequest[] @relation("BusinessAccessRequests")
-  business_access_decisions        BusinessAccessRequest[] @relation("BusinessAccessDecisions")
+  disabled_at                   DateTime?
+  car_accesses                  CarUserAccess[]           @relation("UserAccesses")
+  invitations                   CarUserAccess[]           @relation("InvitedBy")
+  blog_entries                  BlogEntry[]
+  blog_series                   BlogSeries[]
+  uploaded_files                UploadedFile[]
+  settings                      UserSettings?
+  deadline_orders               CarDeadlineOrder[]
+  notifications                 Notification[]
+  ai_usages                     AiUsage[]
+  ai_user_limit                 AiUserLimit?
+  push_tokens                   PushToken[]
+  reminders_sent                DocumentReminderSent[]
+  maintenance_reminders_sent    MaintenanceReminderSent[]
+  reminder_snoozes              ReminderSnooze[]
+  car_reminder_mutes            CarReminderMute[]
+  maintenance_settings          CarMaintenanceSetting[]
+  maintenance_profiles          MaintenanceProfile[]
+  sale_contracts                SaleContract[]
+  identity                      UserIdentity?
+  organization_memberships      OrganizationMembership[]  @relation("OrganizationMemberships")
+  organization_invitations_sent OrganizationMembership[]  @relation("OrganizationInvitedBy")
+  feature_interests             FeatureInterest[]
+  suppliers                     Supplier[]
+  driver_assignments            CarDriverAssignment[]     @relation("DriverAssignments")
+  driver_assignments_made       CarDriverAssignment[]     @relation("DriverAssignmentsMadeBy")
+  car_nicknames                 CarUserNickname[]
+  business_access_requests      BusinessAccessRequest[]   @relation("BusinessAccessRequests")
+  business_access_decisions     BusinessAccessRequest[]   @relation("BusinessAccessDecisions")
   /// Version string the user last accepted (see src/modules/legal/legal-versions.ts). Null = never accepted.
-  terms_accepted_version    String?
-  privacy_accepted_version  String?
+  terms_accepted_version        String?
+  privacy_accepted_version      String?
   /// When the (current) terms_accepted_version/privacy_accepted_version pair was last accepted.
-  legal_accepted_at         DateTime?
-  legal_consents            UserLegalConsent[]
+  legal_accepted_at             DateTime?
+  legal_consents                UserLegalConsent[]
 }
 
 /// Append-only proof-of-consent log — one row per acceptance (see POST /legal/accept). The
 /// User.*_accepted_version columns hold only the latest state; this table is the audit trail.
 model UserLegalConsent {
-  id             Int      @id @default(autoincrement())
-  user_id        Int
-  user           User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  terms_version  String
+  id              Int      @id @default(autoincrement())
+  user_id         Int
+  user            User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  terms_version   String
   privacy_version String
-  accepted_at    DateTime @default(now())
-  ip             String?
-  user_agent     String?
+  accepted_at     DateTime @default(now())
+  ip              String?
+  user_agent      String?
 
   @@index([user_id])
 }
 
 model Car {
-  id                        Int                     @id @default(autoincrement())
-  vin                       String?                 @unique
+  id                         Int                       @id @default(autoincrement())
+  vin                        String?                   @unique
   /// DEPRECATED (2026-10-01): superseded by CarUserNickname — a car's name is now
   /// private per viewing user, not one shared global value. Left in place, unused,
   /// so the old data isn't destroyed; backfilled once into CarUserNickname for each
   /// car's original creator (Car.user_id) and never read or written again. Do not
   /// add new reads/writes of this column — resolve a nickname via CarUserNickname.
-  nickname                  String?                 @unique
-  make                      String
-  model                     String
-  variant                   String?
-  year                      Int?
-  license_plate             String?
-  fuel_type                 FuelType?
+  nickname                   String?                   @unique
+  make                       String
+  model                      String
+  variant                    String?
+  year                       Int?
+  license_plate              String?
+  fuel_type                  FuelType?
   // Usable (net) battery capacity, kWh — set by the user or picked from the online lookup. Used to split a charge into energy that reached the battery vs. charging losses.
-  battery_capacity_kwh      Float?
-  transmission              TransmissionType?
+  battery_capacity_kwh       Float?
+  transmission               TransmissionType?
   // Which axles are driven — decides whether a differential-oil Plan item applies.
-  drivetrain                DrivetrainType?
+  drivetrain                 DrivetrainType?
   // One of OIL_VISCOSITIES (plan-item.catalog.ts) — drives the engine-oil km interval.
-  engine_oil_viscosity      String?
-  engine                    String?
-  color                     String?
-  current_mileage           Int?
-  actual_mileage            Int?
-  actual_mileage_updated_at DateTime?
-  purchase_price            Float?
-  purchase_price_currency   String?                 @default("EUR")
-  ownership_start_date      DateTime?
-  rca_expiry_date           DateTime?
-  itp_expiry_date           DateTime?
-  rov_expiry_date           DateTime?
-  last_oil_service_date     DateTime?
-  last_oil_service_mileage  Int?
-  status                    CarStatus               @default(ACTIVE)
-  sold_at                   DateTime?
+  engine_oil_viscosity       String?
+  engine                     String?
+  color                      String?
+  current_mileage            Int?
+  actual_mileage             Int?
+  actual_mileage_updated_at  DateTime?
+  purchase_price             Float?
+  purchase_price_currency    String?                   @default("EUR")
+  ownership_start_date       DateTime?
+  rca_expiry_date            DateTime?
+  itp_expiry_date            DateTime?
+  rov_expiry_date            DateTime?
+  last_oil_service_date      DateTime?
+  last_oil_service_mileage   Int?
+  status                     CarStatus                 @default(ACTIVE)
+  sold_at                    DateTime?
   // Spending ceiling the wishlist's "budget line" is drawn at. One per car
   // (shared with co-owners), not per user — see CarWish.
-  wishlist_budget           Float?
-  created_at                DateTime                @default(now())
-  user_id                   Int
-  user                      User                    @relation(fields: [user_id], references: [id])
+  wishlist_budget            Float?
+  created_at                 DateTime                  @default(now())
+  user_id                    Int
+  user                       User                      @relation(fields: [user_id], references: [id])
   // Null = personal B2C car (the default, unchanged behavior). Set only for
   // a car that belongs to a company tenant — see Organization.
-  organization_id           Int?
-  organization              Organization?           @relation(fields: [organization_id], references: [id])
-  maintenanceRecords        MaintenanceRecord[]
-  documents                 Document[]
-  photos                    CarPhoto[]
-  access_entries            CarUserAccess[]
-  blog_entries              BlogEntry[]
-  blog_series               BlogSeries[]
-  deadline_orders           CarDeadlineOrder[]
-  reminders_sent            DocumentReminderSent[]
+  organization_id            Int?
+  organization               Organization?             @relation(fields: [organization_id], references: [id])
+  maintenanceRecords         MaintenanceRecord[]
+  trips                      Trip[]
+  documents                  Document[]
+  photos                     CarPhoto[]
+  access_entries             CarUserAccess[]
+  blog_entries               BlogEntry[]
+  blog_series                BlogSeries[]
+  deadline_orders            CarDeadlineOrder[]
+  reminders_sent             DocumentReminderSent[]
   maintenance_reminders_sent MaintenanceReminderSent[]
-  reminder_snoozes          ReminderSnooze[]
-  car_reminder_mutes        CarReminderMute[]
-  notes                     CarNote[]
-  maintenance_settings      CarMaintenanceSetting[]
-  maintenance_profiles      MaintenanceProfile[]
-  sale_contracts            SaleContract[]
-  wishes                    CarWish[]
-  driver_assignments        CarDriverAssignment[]
-  user_nicknames            CarUserNickname[]
+  reminder_snoozes           ReminderSnooze[]
+  car_reminder_mutes         CarReminderMute[]
+  notes                      CarNote[]
+  maintenance_settings       CarMaintenanceSetting[]
+  maintenance_profiles       MaintenanceProfile[]
+  sale_contracts             SaleContract[]
+  wishes                     CarWish[]
+  driver_assignments         CarDriverAssignment[]
+  user_nicknames             CarUserNickname[]
 }
 
 /// A private, per-viewer name for a car — "what I personally call this car",
@@ -175,25 +179,25 @@ model CarUserNickname {
 }
 
 model CarNote {
-  id           Int      @id @default(autoincrement())
-  car_id       Int
-  title        String
-  content      String
+  id               Int      @id @default(autoincrement())
+  car_id           Int
+  title            String
+  content          String
   // Legacy single group — superseded by `labels`. Read lazily as labels=[group_name]
   // when labels is empty; cleared whenever an update sends labels.
-  group_name   String?
-  labels       String[] @default([])
-  is_checklist Boolean  @default(false)
+  group_name       String?
+  labels           String[] @default([])
+  is_checklist     Boolean  @default(false)
   // Checklist display: false = ticked items drop into a "checked" section at the
   // bottom (Keep's default); true = they stay where they are, just struck through.
-  checked_in_place Boolean @default(false)
+  checked_in_place Boolean  @default(false)
   // [{ "text": string, "checked": boolean }] — only meaningful when is_checklist
-  items        Json?
+  items            Json?
   // Palette key (coral, peach, sand, mint, sage, fog, storm, dusk, blossom, clay); null = default
-  color        String?
-  created_at   DateTime @default(now())
-  updated_at   DateTime @updatedAt
-  car          Car      @relation(fields: [car_id], references: [id], onDelete: Cascade)
+  color            String?
+  created_at       DateTime @default(now())
+  updated_at       DateTime @updatedAt
+  car              Car      @relation(fields: [car_id], references: [id], onDelete: Cascade)
 }
 
 // A thing the owner wants done to the car but hasn't paid for yet. Ordered by
@@ -284,7 +288,7 @@ enum DocumentExpiryType {
 }
 
 model DocumentReminderSent {
-  id          Int                @id @default(autoincrement())
+  id          Int      @id @default(autoincrement())
   user_id     Int
   car_id      Int
   /// Document.document_type ('RCA', 'ITP', 'ROV', 'CASCO', ...); a non-home vignette is 'ROV:<country>'.
@@ -292,9 +296,9 @@ model DocumentReminderSent {
   expiry_date DateTime
   /// Days before expiry the reminder is for (7, 3, 1, 0); -1 = the "expired yesterday" reminder.
   days_before Int
-  sent_at     DateTime           @default(now())
+  sent_at     DateTime @default(now())
   /// The in-app notification + push went out when the row was written; false = email still to retry.
-  email_sent  Boolean            @default(true)
+  email_sent  Boolean  @default(true)
 
   user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
   car  Car  @relation(fields: [car_id], references: [id], onDelete: Cascade)
@@ -331,7 +335,7 @@ enum ReminderSnoozeKind {
 /// A user silencing the reminders of one item (per user: a co-owner is unaffected). The item key makes it
 /// reset by itself: a renewed document has a new id, a new service of a category a new last-record id.
 model ReminderSnooze {
-  id              Int                  @id @default(autoincrement())
+  id              Int                @id @default(autoincrement())
   user_id         Int
   car_id          Int
   kind            ReminderSnoozeKind
@@ -341,7 +345,7 @@ model ReminderSnooze {
   until           DateTime?
   /// When the single "snooze ended" reminder went out (null = still due to send). Reset by a re-snooze.
   end_notified_at DateTime?
-  created_at      DateTime             @default(now())
+  created_at      DateTime           @default(now())
 
   user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
   car  Car  @relation(fields: [car_id], references: [id], onDelete: Cascade)
@@ -389,27 +393,27 @@ model CarPhoto {
 }
 
 model Document {
-  id                Int       @id @default(autoincrement())
-  car_id            Int
-  document_type     String
-  issue_date        DateTime?
-  expiry_date       DateTime?
-  provider          String?
-  policy_series     String?
-  policy_number     String?
-  premium           Float?
-  currency          String?
-  bonus_malus_class String?
-  status            String?   @default("Active")
-  policyholder      String?
-  cnp_id            String?
-  file_url          String?
-  file_name         String?
-  file_size         Int?
-  is_active         Boolean   @default(true)
+  id                   Int       @id @default(autoincrement())
+  car_id               Int
+  document_type        String
+  issue_date           DateTime?
+  expiry_date          DateTime?
+  provider             String?
+  policy_series        String?
+  policy_number        String?
+  premium              Float?
+  currency             String?
+  bonus_malus_class    String?
+  status               String?   @default("Active")
+  policyholder         String?
+  cnp_id               String?
+  file_url             String?
+  file_name            String?
+  file_size            Int?
+  is_active            Boolean   @default(true)
   /// ISO 3166-1 alpha-2 country a vignette (ROV) is valid in. Null means the
   /// home country (RO) — every vignette created before this column existed.
-  country           String?
+  country              String?
   /// `premium` converted to RON (= premium for RON prices). Null when there is
   /// no premium, or when no exchange rate could be obtained for `currency`.
   premium_ron          Float?
@@ -419,67 +423,69 @@ model Document {
   exchange_rate_date   DateTime?
   /// 'BNR' when fetched automatically, 'MANUAL' when supplied by the client; null for RON.
   exchange_rate_source String?
-  created_at        DateTime  @default(now())
-  car               Car       @relation(fields: [car_id], references: [id], onDelete: Cascade)
+  created_at           DateTime  @default(now())
+  car                  Car       @relation(fields: [car_id], references: [id], onDelete: Cascade)
   // Optional link into the supplier directory (e.g. the broker an RCA/CASCO
   // policy was issued through). `provider` above stays free text — this is
   // the structured link, independent of it.
-  supplier_id       Int?
-  supplier          Supplier? @relation(fields: [supplier_id], references: [id], onDelete: SetNull)
+  supplier_id          Int?
+  supplier             Supplier? @relation(fields: [supplier_id], references: [id], onDelete: SetNull)
 }
 
 model MaintenanceRecord {
-  id                 Int               @id @default(autoincrement())
-  car_id             Int
-  service_date       DateTime
-  mileage            Int?
-  description        String
-  service_type       ServiceType
-  service_category   ServiceCategory   @default(OTHER)
-  cost               Float
+  id                   Int                         @id @default(autoincrement())
+  car_id               Int
+  service_date         DateTime
+  mileage              Int?
+  description          String
+  service_type         ServiceType
+  service_category     ServiceCategory             @default(OTHER)
+  cost                 Float
   // Currency the cost was paid in, and its RON equivalent — same shape as
   // Document's premium/currency/premium_ron conversion (see document.service.ts).
-  currency           String            @default("RON")
-  cost_ron           Float?
-  exchange_rate      Float?
-  exchange_rate_date DateTime?
+  currency             String                      @default("RON")
+  cost_ron             Float?
+  exchange_rate        Float?
+  exchange_rate_date   DateTime?
   exchange_rate_source String?
-  expiry_date        DateTime?
+  expiry_date          DateTime?
   // Optional name the user gives the reminder date ("custom reminder"); cleared with expiry_date.
-  reminder_title     String?
-  is_diy             Boolean           @default(false)
-  fuel_liters        Float?
-  energy_kwh         Float?
-  is_company_expense Boolean           @default(false)
+  reminder_title       String?
+  is_diy               Boolean                     @default(false)
+  fuel_liters          Float?
+  energy_kwh           Float?
+  is_company_expense   Boolean                     @default(false)
   // Labor (manoperă) part of the cost, in the record's `currency`; notes = free
   // multi-line description of the work (`description` is the short title).
-  labor_cost         Float?
+  labor_cost           Float?
   // User override of the parts total (both null = automatic sum of parts, computed on the FE).
-  parts_cost          Float?
-  parts_cost_currency String?
-  notes              String?           @db.Text
+  parts_cost           Float?
+  parts_cost_currency  String?
+  notes                String?                     @db.Text
   // Bulk-import provenance (e.g. "MYBMW" charging export). estimated_fields: values the app estimated
   // (energy_kwh | cost); missing_fields: values absent in the source and left empty (cost then stored as 0).
-  estimated_fields   String[]          @default([])
-  missing_fields     String[]          @default([])
-  import_source      String?
+  estimated_fields     String[]                    @default([])
+  missing_fields       String[]                    @default([])
+  import_source        String?
   // Battery level (0..1) at plug-in / unplug, when the source provides it (MyBMW import).
-  soc_start          Float?
-  soc_end            Float?
-  created_at         DateTime          @default(now())
-  car                Car               @relation(fields: [car_id], references: [id], onDelete: Cascade)
-  parts              MaintenancePart[]
+  soc_start            Float?
+  soc_end              Float?
+  created_at           DateTime                    @default(now())
+  car                  Car                         @relation(fields: [car_id], references: [id], onDelete: Cascade)
+  parts                MaintenancePart[]
   // Plan items this record resets (oil change + air filter in one visit, ...).
-  plan_items         MaintenanceRecordPlanItem[]
+  plan_items           MaintenanceRecordPlanItem[]
   // Free-text work items typed by the user ("Replaced wiper blades"); max 10, 1-60 chars each.
-  custom_items       String[]          @default([])
+  custom_items         String[]                    @default([])
   // Which supplier (garage/workshop) carried out this work — optional, null
   // for DIY or when the supplier directory isn't used.
-  supplier_id        Int?
-  supplier           Supplier?         @relation(fields: [supplier_id], references: [id], onDelete: SetNull)
+  supplier_id          Int?
+  supplier             Supplier?                   @relation(fields: [supplier_id], references: [id], onDelete: SetNull)
   // Free-text workshop name for personal records (the supplier directory is business-only).
   // Always null when supplier_id is set.
-  service_name       String?
+  service_name         String?
+  // Trip expense linked to this refuel (ALIMENTARE), when it falls inside a trip.
+  trip_expense         TripExpense?
 }
 
 model MaintenancePart {
@@ -505,10 +511,10 @@ model MaintenanceRecordPlanItem {
 }
 
 enum SupplierType {
-  SERVICE   // garaj / service auto
-  PARTS     // furnizor piese
+  SERVICE // garaj / service auto
+  PARTS // furnizor piese
   INSURANCE // broker / asigurator
-  FUEL      // furnizor carburant
+  FUEL // furnizor carburant
   OTHER
 }
 
@@ -516,22 +522,22 @@ enum SupplierType {
 // Personal (user_id only) or shared across an organization's fleet
 // (organization_id set) — same ownership split as Car.
 model Supplier {
-  id               Int                 @id @default(autoincrement())
-  name             String
-  type             SupplierType        @default(OTHER)
-  contact_name     String?
-  phone            String?
-  email            String?
-  address          String?
-  notes            String?
-  is_active        Boolean             @default(true)
-  created_at       DateTime            @default(now())
-  user_id          Int
-  user             User                @relation(fields: [user_id], references: [id])
+  id                  Int                 @id @default(autoincrement())
+  name                String
+  type                SupplierType        @default(OTHER)
+  contact_name        String?
+  phone               String?
+  email               String?
+  address             String?
+  notes               String?
+  is_active           Boolean             @default(true)
+  created_at          DateTime            @default(now())
+  user_id             Int
+  user                User                @relation(fields: [user_id], references: [id])
   // Null = personal supplier, visible only to its creator (same convention as Car.organization_id).
-  organization_id  Int?
-  organization     Organization?       @relation(fields: [organization_id], references: [id])
-  documents        Document[]
+  organization_id     Int?
+  organization        Organization?       @relation(fields: [organization_id], references: [id])
+  documents           Document[]
   maintenance_records MaintenanceRecord[]
 }
 
@@ -731,6 +737,7 @@ model BlogEntry {
   series           BlogSeries?           @relation(fields: [series_id], references: [id], onDelete: SetNull)
   tags             BlogTag[]
   images           BlogImage[]
+  trips            Trip[]
 
   @@index([user_id])
   @@index([car_id])
@@ -778,19 +785,21 @@ enum UploadStatus {
 }
 
 model UserSettings {
-  id                       Int      @id @default(autoincrement())
-  user_id                  Int      @unique
-  user                     User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  language                 String   @default("en")
-  theme                    String   @default("auto")
-  view_mode                String   @default("cards")
-  expiry_reminders_enabled Boolean  @default(true)
-  expiry_reminder_days     Int[]    @default([7, 3, 1, 0])
-  maintenance_reminders_enabled Boolean @default(true)
-  navigation_prefs         Json?
-  currency                 String?  @db.VarChar(3)
-  created_at               DateTime @default(now())
-  updated_at               DateTime @updatedAt
+  id                            Int      @id @default(autoincrement())
+  user_id                       Int      @unique
+  user                          User     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  language                      String   @default("en")
+  theme                         String   @default("auto")
+  view_mode                     String   @default("cards")
+  expiry_reminders_enabled      Boolean  @default(true)
+  expiry_reminder_days          Int[]    @default([7, 3, 1, 0])
+  maintenance_reminders_enabled Boolean  @default(true)
+  navigation_prefs              Json?
+  currency                      String?  @db.VarChar(3)
+  /// Trip memories + AI story layer; false hides it everywhere in the app.
+  trip_diary_enabled            Boolean  @default(true)
+  created_at                    DateTime @default(now())
+  updated_at                    DateTime @updatedAt
 }
 
 model UploadedFile {
@@ -864,17 +873,17 @@ model MaintenanceProfile {
 /// (tracked = the car's catalog default, no custom interval) within that profile; resetting back to neutral
 /// deletes the row rather than storing a no-op override.
 model CarMaintenanceSetting {
-  id                     Int             @id @default(autoincrement())
-  car_id                 Int
-  user_id                Int
-  profile_id             Int
-  item                   PlanItemKey
-  tracked                Boolean         @default(true)
-  custom_interval_km     Int?
-  custom_interval_months Int?
+  id                          Int         @id @default(autoincrement())
+  car_id                      Int
+  user_id                     Int
+  profile_id                  Int
+  item                        PlanItemKey
+  tracked                     Boolean     @default(true)
+  custom_interval_km          Int?
+  custom_interval_months      Int?
   custom_interval_oil_changes Int?
-  created_at             DateTime        @default(now())
-  updated_at             DateTime        @updatedAt
+  created_at                  DateTime    @default(now())
+  updated_at                  DateTime    @updatedAt
 
   car     Car                @relation(fields: [car_id], references: [id], onDelete: Cascade)
   user    User               @relation(fields: [user_id], references: [id], onDelete: Cascade)
@@ -1079,13 +1088,13 @@ enum OrganizationRole {
 
 /// A company-level tenant for B2B fleet customers.
 model Organization {
-  id         Int      @id @default(autoincrement())
-  name       String
+  id            Int      @id @default(autoincrement())
+  name          String
   /// Stable company code used to log in company-managed accounts
   /// (`<username>@<login_code>` is the stored User.email). Lowercase [a-z0-9-],
   /// 3-40 chars. Never changes on rename. Nullable only for the push; always set by the app.
-  login_code String?  @unique
-  created_at DateTime @default(now())
+  login_code    String?  @unique
+  created_at    DateTime @default(now())
   /// e.g. "starter" | "fleet" | "enterprise" — drives billing & feature gating.
   plan          String?
   /// Per-organization feature toggles (e.g. { "sale_contract": false }).
@@ -1149,18 +1158,18 @@ enum BusinessAccessRequestStatus {
 /// app admin (`User.is_admin`) on the admin page. A user may submit a new request
 /// after a REJECTED one, so several rows can exist per user — only the latest matters.
 model BusinessAccessRequest {
-  id                  Int                         @id @default(autoincrement())
-  user_id             Int
-  company_name        String
-  note                String?
-  status              BusinessAccessRequestStatus @default(PENDING)
-  rejection_reason    String?
-  decided_by_user_id  Int?
-  decided_at          DateTime?
-  created_at          DateTime                    @default(now())
+  id                 Int                         @id @default(autoincrement())
+  user_id            Int
+  company_name       String
+  note               String?
+  status             BusinessAccessRequestStatus @default(PENDING)
+  rejection_reason   String?
+  decided_by_user_id Int?
+  decided_at         DateTime?
+  created_at         DateTime                    @default(now())
 
-  user        User  @relation("BusinessAccessRequests", fields: [user_id], references: [id], onDelete: Cascade)
-  decided_by  User? @relation("BusinessAccessDecisions", fields: [decided_by_user_id], references: [id], onDelete: SetNull)
+  user       User  @relation("BusinessAccessRequests", fields: [user_id], references: [id], onDelete: Cascade)
+  decided_by User? @relation("BusinessAccessDecisions", fields: [decided_by_user_id], references: [id], onDelete: SetNull)
 
   @@index([user_id, created_at])
   @@index([status])
@@ -1216,14 +1225,14 @@ model AiUsage {
   id              Int      @id @default(autoincrement())
   user_id         Int?
   organization_id Int?
-  feature         String   // 'document_extract' | 'identity_extract' | 'maintenance_category' | 'maintenance_invoice_extract' | 'vehicle_silhouette' | 'journal_correct' | 'journal_layout' | 'journal_generate'
-  provider        String   // 'gemini' | 'anthropic' | 'cloudflare' | 'cache' | 'none'
+  feature         String // 'document_extract' | 'identity_extract' | 'maintenance_category' | 'maintenance_invoice_extract' | 'vehicle_silhouette' | 'journal_correct' | 'journal_layout' | 'journal_generate' | 'battery_lookup' | 'trip_receipt_extract'
+  provider        String // 'gemini' | 'anthropic' | 'cloudflare' | 'cache' | 'none'
   model           String?
   input_tokens    Int      @default(0)
   output_tokens   Int      @default(0)
   cost_usd        Decimal  @default(0) @db.Decimal(12, 6)
-  status          String   // 'ok' | 'error' | 'cached' | 'blocked'
-  blocked_reason  String?  // 'burst' | 'daily' | 'monthly' | 'blocked' | 'global'
+  status          String // 'ok' | 'error' | 'cached' | 'blocked'
+  blocked_reason  String? // 'burst' | 'daily' | 'monthly' | 'blocked' | 'global'
   created_at      DateTime @default(now())
   user            User?    @relation(fields: [user_id], references: [id], onDelete: SetNull)
 
@@ -1263,9 +1272,126 @@ model AiResultCache {
   id           Int      @id @default(autoincrement())
   user_id      Int
   feature      String
-  content_hash String   // sha256 hex of the uploaded file bytes
+  content_hash String // sha256 hex of the uploaded file bytes
   result       Json
   created_at   DateTime @default(now())
 
   @@unique([user_id, feature, content_hash])
+}
+
+enum TripExpenseCategory {
+  FUEL
+  ACCOMMODATION
+  FOOD
+  TOLLS
+  PARKING
+  ACTIVITIES
+  SHOPPING
+  OTHER
+}
+
+/// A road trip with its own expense log (personal scope only for now).
+model Trip {
+  id               Int           @id @default(autoincrement())
+  car_id           Int
+  car              Car           @relation(fields: [car_id], references: [id], onDelete: Cascade)
+  /// Creator.
+  user_id          Int
+  user             User          @relation(fields: [user_id], references: [id])
+  name             String
+  destination      String?
+  start_date       DateTime
+  end_date         DateTime?
+  /// Report currency of the trip; every expense is converted into it (TripExpense.amount_trip).
+  currency         String        @default("RON")
+  /// In `currency`.
+  budget           Float?
+  start_mileage    Int?
+  end_mileage      Int?
+  notes            String?       @db.Text
+  /// Set when the trip is marked finished (unlocks the AI story); null = still open.
+  finished_at      DateTime?
+  /// The Jurnal entry written from this trip (cleared if that entry is deleted).
+  journal_entry_id Int?
+  journal_entry    BlogEntry?    @relation(fields: [journal_entry_id], references: [id], onDelete: SetNull)
+  created_at       DateTime      @default(now())
+  updated_at       DateTime      @updatedAt
+  expenses         TripExpense[]
+  moments          TripMoment[]
+
+  @@index([car_id])
+  @@index([journal_entry_id])
+}
+
+model TripExpense {
+  id                 Int                 @id @default(autoincrement())
+  trip_id            Int
+  trip               Trip                @relation(fields: [trip_id], references: [id], onDelete: Cascade)
+  /// Who added it.
+  user_id            Int
+  user               User                @relation(fields: [user_id], references: [id])
+  category           TripExpenseCategory
+  spent_at           DateTime
+  /// false = only the date is known (spent_at is then that day at 12:00 local).
+  spent_time_known   Boolean             @default(true)
+  description        String
+  amount             Float
+  currency           String
+  /// `amount` converted to Trip.currency; null when the conversion was unavailable.
+  amount_trip        Float?
+  /// Cross rate: units of Trip.currency per 1 unit of `currency`.
+  exchange_rate      Float?
+  exchange_rate_date DateTime?
+  fuel_liters        Float?
+  /// kWh for a charging session (FUEL category on electric/hybrid cars).
+  energy_kwh         Float?
+  /// Odometer at the refuel; only used to feed the car's Istoric fuel log.
+  mileage            Int?
+  /// The Istoric refuel (ALIMENTARE) this expense is the same money as; deleting the record removes the expense.
+  maintenance_record_id Int?             @unique
+  maintenance_record MaintenanceRecord?  @relation(fields: [maintenance_record_id], references: [id], onDelete: Cascade)
+  location_name      String?
+  /// ISO-3166 alpha-2.
+  country_code       String?
+  latitude           Float?
+  longitude          Float?
+  /// 'gps' | 'receipt' | 'manual'
+  location_source    String?
+  notes              String?             @db.Text
+  created_at         DateTime            @default(now())
+  updated_at         DateTime            @updatedAt
+  moments            TripMoment[]
+
+  @@index([trip_id, spent_at])
+}
+
+/// A moment of the trip (a note, optionally with photos) — raw material for the AI-written Jurnal story.
+model TripMoment {
+  id              Int      @id @default(autoincrement())
+  trip_id         Int
+  trip            Trip     @relation(fields: [trip_id], references: [id], onDelete: Cascade)
+  user_id         Int
+  user            User     @relation(fields: [user_id], references: [id])
+  /// The expense this memory is about; null = standalone. Deleting the expense keeps the memory.
+  expense_id      Int?
+  expense         TripExpense? @relation(fields: [expense_id], references: [id], onDelete: SetNull)
+  happened_at     DateTime
+  /// false = only the date is known (happened_at is then that day at 12:00 local).
+  happened_time_known Boolean  @default(true)
+  /// May be empty when the memory is only a rating (and photos).
+  text            String   @db.Text
+  /// 1..5 stars.
+  rating          Int?
+  location_name   String?
+  /// ISO-3166 alpha-2.
+  country_code    String?
+  latitude        Float?
+  longitude       Float?
+  /// 'gps' | 'receipt' | 'manual'
+  location_source String?
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  @@index([trip_id, happened_at])
+  @@index([expense_id])
 }

@@ -4,6 +4,10 @@ import { startOfDay, startOfNextDay, startOfNextWeek, startOfWeek } from '../../
 import { AiUsageService } from '../../ai-usage/ai-usage.service';
 import { JournalQuotaDto } from '../dto/journal-assist.dto';
 
+/** Whole-post AI features sharing this quota logic. Journal limits live in the AI settings; trip stories use fixed defaults. */
+export type QuotaFeature = 'journal_generate' | 'trip_story';
+const TRIP_STORY_LIMITS = { daily: 5, weekly: 15 };
+
 const limitReached = (reason: 'daily' | 'weekly', retryAt: string) =>
   new HttpException(
     { statusCode: 429, code: 'JOURNAL_GENERATION_LIMIT', reason, retryAt, message: 'Post generation limit reached' },
@@ -17,22 +21,22 @@ const limitReached = (reason: 'daily' | 'weekly', retryAt: string) =>
  */
 @Injectable()
 export class JournalQuotaService {
-  private readonly running = new Set<number>();
+  private readonly running = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly aiUsage: AiUsageService,
   ) {}
 
-  async getQuota(userId: number, now = new Date()): Promise<JournalQuotaDto> {
+  async getQuota(userId: number, now = new Date(), feature: QuotaFeature = 'journal_generate'): Promise<JournalQuotaDto> {
     const settings = await this.aiUsage.getSettings();
     const countSince = (since: Date) =>
       this.prisma.aiUsage.count({
-        where: { user_id: userId, feature: 'journal_generate', status: 'ok', created_at: { gte: since } },
+        where: { user_id: userId, feature, status: 'ok', created_at: { gte: since } },
       });
     const [dailyUsed, weeklyUsed] = await Promise.all([countSince(startOfDay(now)), countSince(startOfWeek(now))]);
-    const dailyLimit = settings.journal_generate_daily;
-    const weeklyLimit = settings.journal_generate_weekly;
+    const dailyLimit = feature === 'trip_story' ? TRIP_STORY_LIMITS.daily : settings.journal_generate_daily;
+    const weeklyLimit = feature === 'trip_story' ? TRIP_STORY_LIMITS.weekly : settings.journal_generate_weekly;
     const weekLeft = Math.max(0, weeklyLimit - weeklyUsed);
     const remaining = Math.min(Math.max(0, dailyLimit - dailyUsed), weekLeft);
     const reason = remaining > 0 ? null : weekLeft === 0 ? 'weekly' : 'daily';
@@ -48,20 +52,21 @@ export class JournalQuotaService {
   }
 
   /** Runs a generation if the user has one left. One at a time per user, so parallel requests can't overshoot. */
-  async withGeneration<T>(userId: number, generate: () => Promise<T>): Promise<T> {
-    if (this.running.has(userId)) {
+  async withGeneration<T>(userId: number, generate: () => Promise<T>, feature: QuotaFeature = 'journal_generate'): Promise<T> {
+    const lock = `${feature}:${userId}`;
+    if (this.running.has(lock)) {
       throw new HttpException(
         { statusCode: 429, code: 'JOURNAL_GENERATION_RUNNING', message: 'A generation is already running' },
         429,
       );
     }
-    this.running.add(userId);
+    this.running.add(lock);
     try {
-      const quota = await this.getQuota(userId);
+      const quota = await this.getQuota(userId, new Date(), feature);
       if (quota.limited_by) throw limitReached(quota.limited_by, quota.retry_at!);
       return await generate();
     } finally {
-      this.running.delete(userId);
+      this.running.delete(lock);
     }
   }
 }

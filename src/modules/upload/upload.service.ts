@@ -3,11 +3,14 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  PayloadTooLargeException,
+  UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID as uuid } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
-import { StorageService } from '../storage/storage.service';
+import { StorageService, THUMB_WIDTHS, ThumbWidth } from '../storage/storage.service';
+import { MAX_THUMB_SOURCE_BYTES, THUMB_MIME_TYPES, ThumbSourceTooLargeError, ThumbnailService } from './thumbnail.service';
 import { CarAccessService } from '../car-access/car-access.service';
 import {
   ALLOWED_MIME_TYPES,
@@ -31,6 +34,7 @@ export class UploadService {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly carAccess: CarAccessService,
+    private readonly thumbnails: ThumbnailService,
     config: ConfigService,
   ) {
     this.expiresIn = Number(config.get<string>('R2_SIGNED_URL_EXPIRY') ?? '3600');
@@ -93,6 +97,9 @@ export class UploadService {
       });
     }
 
+    // Lists show thumbnails, so have them ready before the first list is opened.
+    if (THUMB_MIME_TYPES.includes(updated.mime_type)) this.thumbnails.prewarm(updated.file_key);
+
     return {
       fileId: updated.id,
       fileKey: updated.file_key,
@@ -108,6 +115,45 @@ export class UploadService {
       download ? record.original_file_name : undefined,
     );
     return { readUrl, expiresIn: this.expiresIn };
+  }
+
+  /**
+   * Signed URL of the file's thumbnail (generated on first use). Same access rule as getReadUrl.
+   * 415 for non-images, 413 when the original is too large to process.
+   */
+  async getThumbUrl(userId: number, fileId: number, width: number): Promise<string> {
+    const record = await this.findOwnedRecord(userId, fileId);
+    if (!THUMB_MIME_TYPES.includes(record.mime_type)) {
+      throw new UnsupportedMediaTypeException('Thumbnails are only available for images');
+    }
+    if (!(THUMB_WIDTHS as readonly number[]).includes(width)) {
+      throw new BadRequestException(`w must be one of ${THUMB_WIDTHS.join(', ')}`);
+    }
+    try {
+      const key = await this.thumbnails.ensureThumb(record.file_key, width as ThumbWidth);
+      return await this.storage.createPresignedGetUrl(key, this.expiresIn);
+    } catch (err) {
+      if (err instanceof ThumbSourceTooLargeError) {
+        throw new PayloadTooLargeException(`Image larger than ${MAX_THUMB_SOURCE_BYTES / 1024 / 1024} MB`);
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Signed URL of the 480 px thumbnail if it already exists, else the original's signed URL
+   * (and a background generation is started so the next load is small). For list payloads
+   * that go straight into <img src>; never slow or fails.
+   */
+  async createThumbUrlForKey(fileKey: string): Promise<string> {
+    try {
+      const key = `${fileKey}__w480.webp`;
+      if (await this.storage.objectExists(key)) return await this.storage.createPresignedGetUrl(key, this.expiresIn);
+      this.thumbnails.prewarm(fileKey);
+    } catch {
+      // fall through to the original
+    }
+    return this.storage.createPresignedGetUrl(fileKey, this.expiresIn);
   }
 
   // For callers that already own/scoped the file lookup themselves (e.g. a
@@ -154,7 +200,7 @@ export class UploadService {
   // ── Helpers ────────────────────────────────────────────────────────────────
 
   /**
-   * A file may only be attached to a record the user can access: documents and maintenance records
+   * A file may only be attached to a record the user can access: documents, maintenance records, trip expenses and trip moments
    * follow their car's access rule, journal entries belong to their author. Without a context id
    * the upload is linked to nothing. Not Found for "no access" too, so ids can't be probed.
    */
@@ -175,6 +221,10 @@ export class UploadService {
       carId = (await this.prisma.document.findUnique({ where: { id: contextId }, select: { car_id: true } }))?.car_id;
     } else if (contextType === 'maintenance' || contextType === 'maintenance_invoice') {
       carId = (await this.prisma.maintenanceRecord.findUnique({ where: { id: contextId }, select: { car_id: true } }))?.car_id;
+    } else if (contextType === 'trip_expense') {
+      carId = (await this.prisma.tripExpense.findUnique({ where: { id: contextId }, select: { trip: { select: { car_id: true } } } }))?.trip.car_id;
+    } else if (contextType === 'trip_moment') {
+      carId = (await this.prisma.tripMoment.findUnique({ where: { id: contextId }, select: { trip: { select: { car_id: true } } } }))?.trip.car_id;
     }
     // Also covers context types that have no record behind them yet ('inspection').
     if (carId == null) throw notFound();
