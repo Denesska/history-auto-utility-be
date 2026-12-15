@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
 import { MailLang } from './templates/base-email.template';
 import { CarShareInvitationData, carShareInvitationEmail } from './templates/car-share-invitation.template';
+import { TripShareInvitationData, tripShareInvitationEmail } from './templates/trip-share-invitation.template';
 import { DocumentExpiringData, documentExpiringEmail } from './templates/document-expiring.template';
 import { MaintenanceDueData, maintenanceDueEmail } from './templates/maintenance-due.template';
 import { OrganizationInvitationData, organizationInvitationExistingUserEmail } from './templates/organization-invitation.template';
@@ -45,6 +46,11 @@ export class MailService {
 
   async sendCarShareInvitation(to: string, lang: MailLang, data: CarShareInvitationData): Promise<void> {
     const { subject, html } = carShareInvitationEmail(lang, data);
+    await this.sendMail(to, subject, html);
+  }
+
+  async sendTripShareInvitation(to: string, lang: MailLang, data: TripShareInvitationData): Promise<void> {
+    const { subject, html } = tripShareInvitationEmail(lang, data);
     await this.sendMail(to, subject, html);
   }
 

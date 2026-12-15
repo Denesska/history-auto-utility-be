@@ -7,6 +7,7 @@ import { PlanItemKey } from '@prisma/client';
 import { CUSTOM_ITEMS_MAX, CUSTOM_ITEM_MAX_LENGTH } from '../custom-items.util';
 import { INVOICE_CURRENCIES } from '../invoice-extraction/invoice-extraction.types';
 import { MaintenancePartInputDto } from './maintenance-part-input.dto';
+import { DUPLICATE_RESOLUTIONS, DUPLICATE_RESOLUTION_DESCRIPTION, MergeIntoDto } from '../../trip/dto/duplicate.dto';
 
 export class CreateMaintenanceRecordDto {
     @IsInt()
@@ -144,4 +145,15 @@ export class CreateMaintenanceRecordDto {
     @MaxLength(80)
     @ApiPropertyOptional({ example: 'Auto Service Popescu', nullable: true, maxLength: 80, description: 'Free-text workshop name (personal context). Ignored and stored as null when supplier_id is set.' })
     readonly service_name?: string | null;
+
+    @IsOptional()
+    @IsIn(DUPLICATE_RESOLUTIONS)
+    @ApiPropertyOptional({ enum: DUPLICATE_RESOLUTIONS, description: DUPLICATE_RESOLUTION_DESCRIPTION })
+    readonly duplicate_resolution?: (typeof DUPLICATE_RESOLUTIONS)[number];
+
+    @IsOptional()
+    @ValidateNested()
+    @Type(() => MergeIntoDto)
+    @ApiPropertyOptional({ type: MergeIntoDto, description: 'With duplicate_resolution "merge": the candidate to merge into (from the 409 body).' })
+    readonly merge_into?: MergeIntoDto;
 }

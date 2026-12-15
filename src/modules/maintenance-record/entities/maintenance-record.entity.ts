@@ -25,6 +25,7 @@ export class MaintenanceRecordEntity implements MaintenanceRecord {
     parts_cost_currency: string | null;
     notes: string | null;
     created_at: Date;
+    created_by_user_id: number | null;
     custom_items: string[];
     supplier_id: number | null;
     service_name: string | null;

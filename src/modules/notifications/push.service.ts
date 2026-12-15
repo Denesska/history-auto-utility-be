@@ -214,6 +214,24 @@ const PUSH_TEXTS: Partial<Record<string, (lang: MailLang, d: Record<string, any>
       ro: { title: 'Invitație acceptată', body: `${d.acceptedByName} a acceptat invitația la mașina ${d.carLabel}` },
       ru: { title: 'Приглашение принято', body: `${d.acceptedByName} принял приглашение к автомобилю ${d.carLabel}` },
     })[l],
+  TRIP_SHARED: (l, d) =>
+    ({
+      en: { title: 'Trip shared', body: `${d.invitedByName} shared the trip ${d.tripTitle} with you` },
+      ro: { title: 'Călătorie partajată', body: `${d.invitedByName} ți-a partajat călătoria ${d.tripTitle}` },
+      ru: { title: 'Поездка доступна вам', body: `${d.invitedByName} поделился с вами поездкой ${d.tripTitle}` },
+    })[l],
+  TRIP_SHARE_ACCEPTED: (l, d) =>
+    ({
+      en: { title: 'Invitation accepted', body: `${d.acceptedByName} accepted the invitation to the trip ${d.tripTitle}` },
+      ro: { title: 'Invitație acceptată', body: `${d.acceptedByName} a acceptat invitația la călătoria ${d.tripTitle}` },
+      ru: { title: 'Приглашение принято', body: `${d.acceptedByName} принял приглашение к поездке ${d.tripTitle}` },
+    })[l],
+  TRIP_SHARE_REMOVED: (l, d) =>
+    ({
+      en: { title: 'Access removed', body: `${d.removedByName} removed your access to the trip ${d.tripTitle}` },
+      ro: { title: 'Acces eliminat', body: `${d.removedByName} ți-a eliminat accesul la călătoria ${d.tripTitle}` },
+      ru: { title: 'Доступ удалён', body: `${d.removedByName} удалил ваш доступ к поездке ${d.tripTitle}` },
+    })[l],
   VIN_CONFLICT: (l, d) =>
     ({
       en: { title: 'VIN conflict', body: `Another user tried to add a car with the same VIN as ${d.carLabel}` },

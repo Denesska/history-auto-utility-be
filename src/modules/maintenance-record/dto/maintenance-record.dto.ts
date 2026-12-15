@@ -1,3 +1,4 @@
+import { MergedWithDto } from '../../trip/dto/duplicate.dto';
 import {IsString, IsInt, IsDate, IsNumber, IsEnum, IsBoolean, IsArray, IsOptional} from 'class-validator';
 import {ApiProperty, ApiPropertyOptional} from "@nestjs/swagger";
 import {ServiceType} from "../../document/enum/service-type.enum";
@@ -177,4 +178,8 @@ export class MaintenanceRecordDto {
     @IsNumber()
     @ApiPropertyOptional({ nullable: true, example: 15, description: 'Computed: charging loss as % of energy_kwh' })
     readonly charging_loss_pct?: number | null;
+
+    @IsOptional()
+    @ApiPropertyOptional({ type: MergedWithDto, description: 'Only on create: the record was merged into one another user already logged (no new record was created); upload photos against this id.' })
+    readonly merged_with?: MergedWithDto;
 }

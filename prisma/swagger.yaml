@@ -1192,6 +1192,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MaintenanceRecordDto"
+        409:
+          description: "code POSSIBLE_DUPLICATE: body { code, same_user, message, candidate: { kind, id, by_user_name, date, amount, currency, category_or_type, description, location_name } }. Resend with duplicate_resolution merge (+ merge_into) or separate; same_user=true only allows separate."
       security:
         - bearer: []
       summary: "Create a new maintenance record"
@@ -1584,6 +1586,153 @@ paths:
       summary: "BNR cross rate between two currencies on a date (via RON)"
       tags:
         - "exchange-rate"
+  /api/trip/shared:
+    get:
+      operationId: "TripAccessController_shared"
+      parameters: []
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/SharedTripDto"
+      security:
+        - cookie: []
+      summary: "Trips shared with the current user (accepted and pending), with summary like the list items"
+      tags:
+        - "trip-access"
+  /api/trip/{id}/access:
+    get:
+      operationId: "TripAccessController_list"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/TripAccessDto"
+      security:
+        - cookie: []
+      summary: "Who has access to a trip: synthetic owner row first, then shared users (accepted + pending)"
+      tags:
+        - "trip-access"
+  /api/trip/{id}/access/invite:
+    post:
+      operationId: "TripAccessController_invite"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteTripUserDto"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripAccessDto"
+        400:
+          description: "TRIP_SHARE_SELF / TRIP_SHARE_ALREADY_INVITED / TRIP_SHARE_ALREADY_HAS_ACCESS."
+      security:
+        - cookie: []
+      summary: "Share the trip with a registered user (trip creator or car owner only)"
+      tags:
+        - "trip-access"
+  /api/trip/{id}/access/accept:
+    post:
+      operationId: "TripAccessController_accept"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripAccessDto"
+      security:
+        - cookie: []
+      summary: "Accept a pending trip invitation"
+      tags:
+        - "trip-access"
+  /api/trip/{id}/access/decline:
+    post:
+      operationId: "TripAccessController_decline"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        204:
+          description: ""
+      security:
+        - cookie: []
+      summary: "Decline a pending trip invitation (deletes it, notifies nobody)"
+      tags:
+        - "trip-access"
+  /api/trip/{id}/access/leave:
+    delete:
+      operationId: "TripAccessController_leave"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        204:
+          description: ""
+      security:
+        - cookie: []
+      summary: "Leave a trip shared with you"
+      tags:
+        - "trip-access"
+  /api/trip/{id}/access/{userId}:
+    delete:
+      operationId: "TripAccessController_remove"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+        - name: "userId"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        204:
+          description: ""
+      security:
+        - cookie: []
+      summary: "Remove a shared user or cancel a pending invite (trip creator or car owner only)"
+      tags:
+        - "trip-access"
   /api/trip/car/{carId}:
     get:
       operationId: "TripController_list"
@@ -1646,11 +1795,13 @@ paths:
               $ref: "#/components/schemas/CreateTripExpenseDto"
       responses:
         201:
-          description: ""
+          description: "Created, or (merged_with set) merged into an entry another user already logged."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/TripExpenseDto"
+        409:
+          description: "code POSSIBLE_DUPLICATE: body { code, same_user, message, candidate: { kind, id, by_user_name, date, amount, currency, category_or_type, description, location_name } }. Resend with duplicate_resolution merge (+ merge_into) or separate; same_user=true only allows separate."
       security:
         - bearer: []
       summary: "Add an expense to a trip (converted to the trip currency on spent_at)"
@@ -4549,6 +4700,9 @@ components:
             - "BUSINESS_ACCESS_APPROVED"
             - "BUSINESS_ACCESS_REJECTED"
             - "AI_QUOTA_BLOCKED"
+            - "TRIP_SHARED"
+            - "TRIP_SHARE_ACCEPTED"
+            - "TRIP_SHARE_REMOVED"
         data:
           type: "object"
         read_at:
@@ -5612,6 +5766,21 @@ components:
       required:
         - "id"
         - "name"
+    MergedWithDto:
+      type: "object"
+      properties:
+        by_user_name:
+          type: "string"
+          example: "Maria Popescu"
+        source:
+          type: "string"
+          enum:
+            - "istoric"
+            - "trip"
+          description: "Where the entry that absorbed it lives."
+      required:
+        - "by_user_name"
+        - "source"
     MaintenanceRecordDto:
       type: "object"
       properties:
@@ -5802,6 +5971,10 @@ components:
           nullable: true
           example: 15
           description: "Computed: charging loss as % of energy_kwh"
+        merged_with:
+          description: "Only on create: the record was merged into one another user already logged (no new record was created); upload photos against this id."
+          allOf:
+            - $ref: "#/components/schemas/MergedWithDto"
       required:
         - "id"
         - "car_id"
@@ -5842,6 +6015,20 @@ components:
           description: "Currency of the price; null/omitted = same as the record currency"
       required:
         - "name"
+    MergeIntoDto:
+      type: "object"
+      properties:
+        kind:
+          type: "string"
+          enum:
+            - "trip_expense"
+            - "maintenance_record"
+        id:
+          type: "number"
+          example: 42
+      required:
+        - "kind"
+        - "id"
     CreateMaintenanceRecordDto:
       type: "object"
       properties:
@@ -5964,6 +6151,16 @@ components:
           nullable: true
           maxLength: 80
           description: "Free-text workshop name (personal context). Ignored and stored as null when supplier_id is set."
+        duplicate_resolution:
+          type: "string"
+          enum:
+            - "merge"
+            - "separate"
+          description: "Answer to a 409 POSSIBLE_DUPLICATE: \"merge\" folds this entry into the candidate (merge_into), \"separate\" creates it normally and skips the duplicate check."
+        merge_into:
+          description: "With duplicate_resolution \"merge\": the candidate to merge into (from the 409 body)."
+          allOf:
+            - $ref: "#/components/schemas/MergeIntoDto"
       required:
         - "car_id"
         - "service_date"
@@ -6163,6 +6360,7 @@ components:
             - "FOOD"
             - "TOLLS"
             - "PARKING"
+            - "FINES"
             - "ACTIVITIES"
             - "SHOPPING"
             - "OTHER"
@@ -6225,6 +6423,147 @@ components:
         - "by_category"
         - "by_day"
         - "moment_count"
+    TripAccessUserDto:
+      type: "object"
+      properties:
+        id:
+          type: "number"
+        email:
+          type: "string"
+        first_name:
+          type: "string"
+        last_name:
+          type: "string"
+        picture:
+          type: "string"
+          nullable: true
+      required:
+        - "id"
+        - "email"
+        - "first_name"
+        - "last_name"
+    SharedTripDto:
+      type: "object"
+      properties:
+        id:
+          type: "number"
+        car_id:
+          type: "number"
+        user_id:
+          type: "number"
+        name:
+          type: "string"
+        destination:
+          type: "string"
+          nullable: true
+        start_date:
+          format: "date-time"
+          type: "string"
+        end_date:
+          format: "date-time"
+          type: "string"
+          nullable: true
+        currency:
+          type: "string"
+        budget:
+          type: "number"
+          nullable: true
+        start_mileage:
+          type: "number"
+          nullable: true
+        end_mileage:
+          type: "number"
+          nullable: true
+        notes:
+          type: "string"
+          nullable: true
+        finished_at:
+          format: "date-time"
+          type: "string"
+          nullable: true
+          description: "Set when the trip was finished; null = still open."
+        journal_entry_id:
+          type: "number"
+          nullable: true
+          description: "Jurnal entry written from this trip."
+        created_at:
+          format: "date-time"
+          type: "string"
+        updated_at:
+          format: "date-time"
+          type: "string"
+        summary:
+          $ref: "#/components/schemas/TripSummaryDto"
+        pending:
+          type: "boolean"
+          description: "true = invitation not accepted yet."
+        accepted_at:
+          format: "date-time"
+          type: "string"
+          nullable: true
+        car_label:
+          type: "string"
+          description: "Make + model of the trip's car (no plate)."
+        creator:
+          description: "Trip creator."
+          allOf:
+            - $ref: "#/components/schemas/TripAccessUserDto"
+      required:
+        - "id"
+        - "car_id"
+        - "user_id"
+        - "name"
+        - "start_date"
+        - "currency"
+        - "created_at"
+        - "updated_at"
+        - "summary"
+        - "pending"
+        - "car_label"
+        - "creator"
+    TripAccessDto:
+      type: "object"
+      properties:
+        id:
+          type: "number"
+          description: "0 for the synthetic owner row."
+        trip_id:
+          type: "number"
+        is_owner:
+          type: "boolean"
+          description: "true only for the synthetic first row (the trip creator)."
+        user:
+          $ref: "#/components/schemas/TripAccessUserDto"
+        invited_by:
+          nullable: true
+          type: "object"
+          allOf:
+            - $ref: "#/components/schemas/TripAccessUserDto"
+        pending:
+          type: "boolean"
+          description: "true = invited, not accepted yet (accepted_at is null)."
+        accepted_at:
+          format: "date-time"
+          type: "string"
+          nullable: true
+        created_at:
+          format: "date-time"
+          type: "string"
+      required:
+        - "id"
+        - "trip_id"
+        - "is_owner"
+        - "user"
+        - "pending"
+        - "created_at"
+    InviteTripUserDto:
+      type: "object"
+      properties:
+        email:
+          type: "string"
+          example: "friend@example.com"
+      required:
+        - "email"
     TripListItemDto:
       type: "object"
       properties:
@@ -6325,6 +6664,38 @@ components:
         - "car_id"
         - "name"
         - "start_date"
+    TripExpenseVignetteDto:
+      type: "object"
+      properties:
+        country_code:
+          type: "string"
+          example: "HU"
+          description: "ISO-3166 alpha-2 country the vignette is valid in."
+        duration_key:
+          type: "string"
+          enum:
+            - "days1"
+            - "days7"
+            - "days30"
+            - "days90"
+            - "year1"
+            - "days10"
+            - "months1"
+            - "months2"
+            - "weekend"
+            - "months3"
+            - "months6"
+            - "days15"
+            - "days180"
+          example: "days10"
+          description: "Validity period; must be one the country sells (BG: weekend, days7, months1, months3, year1; HU: days1, days10, months1, year1; ...). RO: year1."
+        start_date:
+          type: "string"
+          example: "2026-07-02"
+          description: "First valid day; defaults to the expense's spent_at day."
+      required:
+        - "country_code"
+        - "duration_key"
     CreateTripExpenseDto:
       type: "object"
       properties:
@@ -6336,6 +6707,7 @@ components:
             - "FOOD"
             - "TOLLS"
             - "PARKING"
+            - "FINES"
             - "ACTIVITIES"
             - "SHOPPING"
             - "OTHER"
@@ -6394,12 +6766,51 @@ components:
             - "map"
         notes:
           type: "string"
+        vignette:
+          nullable: true
+          description: "Only with category TOLLS. Creates/updates the car's ROV document; null on update removes it."
+          type: "object"
+          allOf:
+            - $ref: "#/components/schemas/TripExpenseVignetteDto"
+        duplicate_resolution:
+          type: "string"
+          enum:
+            - "merge"
+            - "separate"
+          description: "Answer to a 409 POSSIBLE_DUPLICATE: \"merge\" folds this entry into the candidate (merge_into), \"separate\" creates it normally and skips the duplicate check."
+        merge_into:
+          description: "With duplicate_resolution \"merge\": the candidate to merge into (from the 409 body)."
+          allOf:
+            - $ref: "#/components/schemas/MergeIntoDto"
       required:
         - "category"
         - "spent_at"
         - "description"
         - "amount"
         - "currency"
+    TripExpenseVignetteInfoDto:
+      type: "object"
+      properties:
+        country_code:
+          type: "string"
+          example: "HU"
+        duration_key:
+          type: "string"
+          nullable: true
+          example: "days10"
+          description: "null when the document's dates no longer match any standard period."
+        start_date:
+          format: "date-time"
+          type: "string"
+          description: "First valid day (the document's issue date)."
+        expiry_date:
+          format: "date-time"
+          type: "string"
+          description: "Last valid day (the document's expiry date)."
+      required:
+        - "country_code"
+        - "start_date"
+        - "expiry_date"
     TripExpenseDto:
       type: "object"
       properties:
@@ -6417,6 +6828,7 @@ components:
             - "FOOD"
             - "TOLLS"
             - "PARKING"
+            - "FINES"
             - "ACTIVITIES"
             - "SHOPPING"
             - "OTHER"
@@ -6455,6 +6867,16 @@ components:
           type: "number"
           nullable: true
           description: "The Istoric refuel (ALIMENTARE record) this FUEL expense is linked to."
+        document_id:
+          type: "number"
+          nullable: true
+          description: "The vignette (ROV) document this TOLLS expense created."
+        vignette:
+          nullable: true
+          description: "Vignette details read from the linked document; null when there is none."
+          type: "object"
+          allOf:
+            - $ref: "#/components/schemas/TripExpenseVignetteInfoDto"
         location_name:
           type: "string"
           nullable: true
@@ -6479,6 +6901,10 @@ components:
         updated_at:
           format: "date-time"
           type: "string"
+        merged_with:
+          description: "Only on create: this expense was merged into one another user already logged (no new expense was created)."
+          allOf:
+            - $ref: "#/components/schemas/MergedWithDto"
       required:
         - "id"
         - "trip_id"
@@ -6502,6 +6928,7 @@ components:
             - "FOOD"
             - "TOLLS"
             - "PARKING"
+            - "FINES"
             - "ACTIVITIES"
             - "SHOPPING"
             - "OTHER"
@@ -6560,6 +6987,22 @@ components:
             - "map"
         notes:
           type: "string"
+        vignette:
+          nullable: true
+          description: "Only with category TOLLS. Creates/updates the car's ROV document; null on update removes it."
+          type: "object"
+          allOf:
+            - $ref: "#/components/schemas/TripExpenseVignetteDto"
+        duplicate_resolution:
+          type: "string"
+          enum:
+            - "merge"
+            - "separate"
+          description: "Answer to a 409 POSSIBLE_DUPLICATE: \"merge\" folds this entry into the candidate (merge_into), \"separate\" creates it normally and skips the duplicate check."
+        merge_into:
+          description: "With duplicate_resolution \"merge\": the candidate to merge into (from the 409 body)."
+          allOf:
+            - $ref: "#/components/schemas/MergeIntoDto"
     CreateTripMomentDto:
       type: "object"
       properties:
@@ -6785,6 +7228,18 @@ components:
           type: "array"
           items:
             $ref: "#/components/schemas/TripMomentDto"
+        access:
+          type: "string"
+          enum:
+            - "car"
+            - "shared"
+          description: "How the caller reaches the trip: via the car, or only because the trip was shared with them."
+        can_share:
+          type: "boolean"
+          description: "Caller is the trip creator or the car owner and may manage sharing."
+        car_access:
+          type: "boolean"
+          description: "Caller has access to the car; false = no vignette document, FUEL expenses stay plain (no Istoric record)."
       required:
         - "id"
         - "car_id"
@@ -6797,6 +7252,9 @@ components:
         - "summary"
         - "expenses"
         - "moments"
+        - "access"
+        - "can_share"
+        - "car_access"
     TripHighlightDto:
       type: "object"
       properties:
@@ -9524,6 +9982,7 @@ components:
             - "FOOD"
             - "TOLLS"
             - "PARKING"
+            - "FINES"
             - "ACTIVITIES"
             - "SHOPPING"
             - "OTHER"

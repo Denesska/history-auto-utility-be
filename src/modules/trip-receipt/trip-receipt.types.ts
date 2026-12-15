@@ -1,4 +1,4 @@
-export const TRIP_RECEIPT_CATEGORIES = ['FUEL', 'ACCOMMODATION', 'FOOD', 'TOLLS', 'PARKING', 'ACTIVITIES', 'SHOPPING', 'OTHER'] as const;
+export const TRIP_RECEIPT_CATEGORIES = ['FUEL', 'ACCOMMODATION', 'FOOD', 'TOLLS', 'PARKING', 'FINES', 'ACTIVITIES', 'SHOPPING', 'OTHER'] as const;
 export type TripReceiptCategory = (typeof TRIP_RECEIPT_CATEGORIES)[number];
 
 /** Raw model output, before server-side normalisation. */
