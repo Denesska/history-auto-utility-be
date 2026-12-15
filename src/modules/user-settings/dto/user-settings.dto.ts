@@ -21,4 +21,7 @@ export class UserSettingsDto {
 
     @ApiProperty({ example: 'EUR', nullable: true, description: 'Default currency (ISO 4217). Null = automatic (detected from device location).' })
     currency: string | null;
+
+    @ApiProperty({ example: true, description: 'Trip memories and the AI trip story. False hides that layer.' })
+    trip_diary_enabled: boolean;
 }

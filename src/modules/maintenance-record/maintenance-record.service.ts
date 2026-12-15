@@ -8,6 +8,7 @@ import { AttachmentCleanupService } from '../storage/attachment-cleanup.service'
 import { CarAccessService } from '../car-access/car-access.service';
 import { SupplierService } from '../supplier/supplier.service';
 import { ExchangeRateService } from '../exchange-rate/exchange-rate.service';
+import { TripFuelSyncService } from '../trip/trip-fuel-sync.service';
 import { deriveCategoryFromItems } from './plan-item.catalog';
 import { sanitizeCustomItems } from './custom-items.util';
 import { ChargingLoss, NO_CHARGING_LOSS, computeChargingLoss } from './import/charging-loss';
@@ -61,9 +62,11 @@ export class MaintenanceRecordService {
         private carAccess: CarAccessService,
         private supplierService: SupplierService,
         private exchangeRates: ExchangeRateService,
+        private readonly tripFuelSync: TripFuelSyncService,
     ) {}
 
-    async createMaintenanceRecord(data: CreateMaintenanceRecordDto, userId: number): Promise<MaintenanceRecordWithParts> {
+    /** `skipTripSync`: set by the trip flow, which creates/links the TripExpense itself. */
+    async createMaintenanceRecord(data: CreateMaintenanceRecordDto, userId: number, opts: { skipTripSync?: boolean } = {}): Promise<MaintenanceRecordWithParts> {
         await this.carAccess.assertHasAccess(data.car_id, userId);
         const supplierId = (await this.supplierService.resolveLinkedSupplierId(data.supplier_id, userId)) ?? null;
         const conversion = await this.convertCost(data.cost, data.currency ?? null, new Date(data.service_date));
@@ -101,6 +104,7 @@ export class MaintenanceRecordService {
         });
         await this._syncLastOilService(record.car_id);
         await this._syncActualMileage(record.car_id, record.mileage);
+        if (!opts.skipTripSync) await this.tripFuelSync.onRefuelCreated(record, userId);
         return this._withChargingLossOne(await this._attachConsumptionSingle(withPlanItems(record)));
     }
 
@@ -291,7 +295,8 @@ export class MaintenanceRecordService {
         return this._withChargingLossOne(withPlanItems(record));
     }
 
-    async updateMaintenanceRecord(id: number, data: UpdateMaintenanceRecordDto, userId: number): Promise<MaintenanceRecordWithParts> {
+    /** `skipTripSync`: set by the trip flow, which updates the TripExpense itself. */
+    async updateMaintenanceRecord(id: number, data: UpdateMaintenanceRecordDto, userId: number, opts: { skipTripSync?: boolean } = {}): Promise<MaintenanceRecordWithParts> {
         const existing = await this.prisma.maintenanceRecord.findUnique({ where: { id } });
         if (!existing) throw new NotFoundException('Maintenance record not found');
         await this.assertAccessOrNotFound(existing.car_id, userId);
@@ -347,6 +352,7 @@ export class MaintenanceRecordService {
         });
         await this._syncLastOilService(record.car_id);
         await this._syncActualMileage(record.car_id, record.mileage);
+        if (!opts.skipTripSync) await this.tripFuelSync.onRefuelUpdated(record);
         return this._withChargingLossOne(await this._attachConsumptionSingle(withPlanItems(record)));
     }
 
@@ -355,10 +361,13 @@ export class MaintenanceRecordService {
         if (!existing) throw new NotFoundException('Maintenance record not found');
         await this.assertAccessOrNotFound(existing.car_id, userId);
 
+        // The linked trip expense (if any) goes with the record via the FK cascade; its receipt photos are cleaned here.
+        const linkedExpenseId = await this.tripFuelSync.linkedExpenseId(id);
         const record = await this.prisma.maintenanceRecord.delete({
             where: { id },
         });
         await this.attachments.removeFor(['maintenance', 'maintenance_invoice'], [id]);
+        if (linkedExpenseId != null) await this.tripFuelSync.removeExpenseAttachments(linkedExpenseId);
         await this._syncLastOilService(record.car_id);
         return record;
     }

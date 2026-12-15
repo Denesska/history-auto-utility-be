@@ -20,5 +20,6 @@ import { StorageModule } from '../storage/storage.module';
     JournalQuotaService,
     JournalAssistService,
   ],
+  exports: [BlogService, JournalAiClient, JournalQuotaService],
 })
 export class BlogModule {}

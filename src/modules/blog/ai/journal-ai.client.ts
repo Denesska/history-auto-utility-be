@@ -97,14 +97,24 @@ export class JournalAiClient {
     const path = toUploadPath(src);
     if (!path) return null;
     try {
-      const data = await sharp(await readFile(join(process.cwd(), path)))
+      return await this.photoPartFromBuffer(await readFile(join(process.cwd(), path)));
+    } catch (err) {
+      this.logger.warn(`Could not read a journal photo for AI: ${(err as Error)?.message}`);
+      return null;
+    }
+  }
+
+  /** Same downscale for an image that is not a local journal upload (e.g. a trip photo from R2). Null when unreadable. */
+  async photoPartFromBuffer(buffer: Buffer): Promise<Part | null> {
+    try {
+      const data = await sharp(buffer)
         .rotate()
         .resize({ width: AI_PHOTO_EDGE, height: AI_PHOTO_EDGE, fit: 'inside', withoutEnlargement: true })
         .jpeg({ quality: 75 })
         .toBuffer();
       return { inlineData: { mimeType: 'image/jpeg', data: data.toString('base64') } };
     } catch (err) {
-      this.logger.warn(`Could not read a journal photo for AI: ${(err as Error)?.message}`);
+      this.logger.warn(`Could not read a photo for AI: ${(err as Error)?.message}`);
       return null;
     }
   }
