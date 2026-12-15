@@ -38,7 +38,7 @@ describe('UploadService — access to the upload target', () => {
       }),
     } as unknown as CarAccessService;
     const config = { get: () => undefined } as unknown as ConfigService;
-    service = new UploadService(prisma, { createPresignedPutUrl } as unknown as StorageService, carAccess, { prewarm: jest.fn() } as never, config);
+    service = new UploadService(prisma, { createPresignedPutUrl } as unknown as StorageService, carAccess, { prewarm: jest.fn() } as never, { mirrorConfirmed: jest.fn() } as never, config);
   });
 
   const request = (contextType: ContextType, contextId?: number) =>

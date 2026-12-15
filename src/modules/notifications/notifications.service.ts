@@ -56,6 +56,7 @@ export class NotificationsService {
    * for car-bound types, by the car's `organization_id`):
    * - ORG_INVITED / ORG_INVITE_ACCEPTED: business only;
    * - CAR_SHARED / CAR_ACCESS_*: personal only (personal car sharing);
+   * - TRIP_SHARED / TRIP_SHARE_*: personal only (single-trip sharing; falls through to the personal-only default below);
    * - DOCUMENT_EXPIRING / MAINTENANCE_DUE / VIN_CONFLICT / LICENSE_PLATE_CONFLICT: follow their
    *   car (personal if it has no organization, business if it belongs to the
    *   session's organization).

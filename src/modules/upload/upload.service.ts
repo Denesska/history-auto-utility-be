@@ -11,6 +11,7 @@ import { randomUUID as uuid } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService, THUMB_WIDTHS, ThumbWidth } from '../storage/storage.service';
 import { MAX_THUMB_SOURCE_BYTES, THUMB_MIME_TYPES, ThumbSourceTooLargeError, ThumbnailService } from './thumbnail.service';
+import { AttachmentMirrorService } from '../storage/attachment-mirror.service';
 import { CarAccessService } from '../car-access/car-access.service';
 import {
   ALLOWED_MIME_TYPES,
@@ -35,6 +36,7 @@ export class UploadService {
     private readonly storage: StorageService,
     private readonly carAccess: CarAccessService,
     private readonly thumbnails: ThumbnailService,
+    private readonly mirror: AttachmentMirrorService,
     config: ConfigService,
   ) {
     this.expiresIn = Number(config.get<string>('R2_SIGNED_URL_EXPIRY') ?? '3600');
@@ -97,6 +99,9 @@ export class UploadService {
       });
     }
 
+    // Receipt of a trip FUEL expense <-> photo of its Istoric refuel: the other side shows it too.
+    await this.mirror.mirrorConfirmed(updated);
+
     // Lists show thumbnails, so have them ready before the first list is opened.
     if (THUMB_MIME_TYPES.includes(updated.mime_type)) this.thumbnails.prewarm(updated.file_key);
 
@@ -108,7 +113,7 @@ export class UploadService {
   }
 
   async getReadUrl(userId: number, fileId: number, download = false): Promise<ReadUrlResponseDto> {
-    const record = await this.findOwnedRecord(userId, fileId);
+    const record = await this.findReadableRecord(userId, fileId);
     const readUrl = await this.storage.createPresignedGetUrl(
       record.file_key,
       this.expiresIn,
@@ -122,7 +127,7 @@ export class UploadService {
    * 415 for non-images, 413 when the original is too large to process.
    */
   async getThumbUrl(userId: number, fileId: number, width: number): Promise<string> {
-    const record = await this.findOwnedRecord(userId, fileId);
+    const record = await this.findReadableRecord(userId, fileId);
     if (!THUMB_MIME_TYPES.includes(record.mime_type)) {
       throw new UnsupportedMediaTypeException('Thumbnails are only available for images');
     }
@@ -164,8 +169,10 @@ export class UploadService {
   }
 
   async getFilesForContext(userId: number, contextType: ContextType, contextId: number): Promise<ContextFileDto[]> {
+    // Trip receipts / memory photos are shared with everyone who can open the trip, not only their uploader.
+    const sharedContext = this.isTripContext(contextType) && await this.canAccessContext(userId, contextType, contextId);
     const records = await this.prisma.uploadedFile.findMany({
-      where: { user_id: userId, context_type: contextType, context_id: contextId, status: 'UPLOADED' },
+      where: { ...(sharedContext ? {} : { user_id: userId }), context_type: contextType, context_id: contextId, status: 'UPLOADED' },
       orderBy: { created_at: 'asc' },
     });
     return records.map(r => ({
@@ -180,6 +187,11 @@ export class UploadService {
   async deleteFile(userId: number, fileId: number): Promise<void> {
     const record = await this.findOwnedRecord(userId, fileId);
 
+    // Rows sharing the object are the mirrors of this photo (trip expense <-> Istoric refuel): they go with it.
+    const mirrors = await this.prisma.uploadedFile.findMany({
+      where: { file_key: record.file_key, status: { not: 'DELETED' } },
+      select: { id: true },
+    });
     await this.storage.deleteObject(record.file_key);
 
     // Drop the owning entity's reference too, or it keeps advertising a file that
@@ -191,8 +203,8 @@ export class UploadService {
       });
     }
 
-    await this.prisma.uploadedFile.update({
-      where: { id: fileId },
+    await this.prisma.uploadedFile.updateMany({
+      where: { id: { in: [fileId, ...mirrors.map(m => m.id)] } },
       data: { status: 'DELETED', deleted_at: new Date() },
     });
   }
@@ -215,6 +227,7 @@ export class UploadService {
     }
 
     let carId: number | undefined;
+    let tripId: number | undefined;
     if (contextType === 'car') {
       carId = contextId;
     } else if (contextType === 'document') {
@@ -222,9 +235,13 @@ export class UploadService {
     } else if (contextType === 'maintenance' || contextType === 'maintenance_invoice') {
       carId = (await this.prisma.maintenanceRecord.findUnique({ where: { id: contextId }, select: { car_id: true } }))?.car_id;
     } else if (contextType === 'trip_expense') {
-      carId = (await this.prisma.tripExpense.findUnique({ where: { id: contextId }, select: { trip: { select: { car_id: true } } } }))?.trip.car_id;
+      const trip = (await this.prisma.tripExpense.findUnique({ where: { id: contextId }, select: { trip: { select: { id: true, car_id: true } } } }))?.trip;
+      carId = trip?.car_id;
+      tripId = trip?.id;
     } else if (contextType === 'trip_moment') {
-      carId = (await this.prisma.tripMoment.findUnique({ where: { id: contextId }, select: { trip: { select: { car_id: true } } } }))?.trip.car_id;
+      const trip = (await this.prisma.tripMoment.findUnique({ where: { id: contextId }, select: { trip: { select: { id: true, car_id: true } } } }))?.trip;
+      carId = trip?.car_id;
+      tripId = trip?.id;
     }
     // Also covers context types that have no record behind them yet ('inspection').
     if (carId == null) throw notFound();
@@ -232,8 +249,36 @@ export class UploadService {
     try {
       await this.carAccess.assertHasAccess(carId, userId);
     } catch {
-      throw notFound();
+      // Trip contexts are also open to users the trip was shared with (accepted TripUserAccess), without car access.
+      const shared = tripId != null
+        && await this.prisma.tripUserAccess.findFirst({ where: { trip_id: tripId, user_id: userId, accepted_at: { not: null } }, select: { id: true } });
+      if (!shared) throw notFound();
     }
+  }
+
+  private isTripContext(contextType: ContextType): boolean {
+    return contextType === 'trip_expense' || contextType === 'trip_moment';
+  }
+
+  private async canAccessContext(userId: number, contextType: ContextType, contextId: number): Promise<boolean> {
+    try {
+      await this.assertContextAccess(userId, contextType, contextId);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Own file, or (trip receipts/memory photos only) a file of a trip the user can open. Deleting stays owner-only. */
+  private async findReadableRecord(userId: number, fileId: number) {
+    const record = await this.prisma.uploadedFile.findUnique({ where: { id: fileId } });
+    if (!record || record.status === 'DELETED') throw new NotFoundException('File not found');
+    if (record.user_id === userId) return record;
+    const contextType = record.context_type as ContextType;
+    if (record.context_id != null && this.isTripContext(contextType) && await this.canAccessContext(userId, contextType, record.context_id)) {
+      return record;
+    }
+    throw new ForbiddenException('Access denied');
   }
 
   private async findOwnedRecord(userId: number, fileId: number) {

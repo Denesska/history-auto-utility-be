@@ -2,12 +2,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import { MaintenanceRecord, Trip, TripExpense } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ExchangeRateService } from '../exchange-rate/exchange-rate.service';
+import { AttachmentMirrorService } from '../storage/attachment-mirror.service';
 import { AttachmentCleanupService } from '../storage/attachment-cleanup.service';
 
 /** The three columns that record an expense's conversion into the trip currency. */
 export type TripConversion = Pick<TripExpense, 'amount_trip' | 'exchange_rate' | 'exchange_rate_date'>;
 /** Istoric stores refuels as a date (midnight UTC) unless a trip expense gave them a real time. */
-const hasTimeOfDay = (d: Date): boolean => d.getUTCHours() + d.getUTCMinutes() + d.getUTCSeconds() + d.getUTCMilliseconds() !== 0;
+export const hasTimeOfDay = (d: Date): boolean => d.getUTCHours() + d.getUTCMinutes() + d.getUTCSeconds() + d.getUTCMilliseconds() !== 0;
 const NO_CONVERSION: TripConversion = { amount_trip: null, exchange_rate: null, exchange_rate_date: null };
 
 /**
@@ -23,6 +24,7 @@ export class TripFuelSyncService {
     private readonly prisma: PrismaService,
     private readonly exchangeRates: ExchangeRateService,
     private readonly attachments: AttachmentCleanupService,
+    private readonly mirror: AttachmentMirrorService,
   ) {}
 
   /**
@@ -65,7 +67,7 @@ export class TripFuelSyncService {
       const trip = await this.findCoveringTrip(record.car_id, record.service_date);
       if (!trip) return;
       const currency = normalizeCurrency(record.currency);
-      await this.prisma.tripExpense.create({
+      const expense = await this.prisma.tripExpense.create({
         data: {
           trip_id: trip.id,
           user_id: userId,
@@ -83,6 +85,7 @@ export class TripFuelSyncService {
           maintenance_record_id: record.id,
         },
       });
+      await this.mirror.copyAll('maintenance', record.id, 'trip_expense', expense.id);
     } catch (err) {
       // The refuel itself is already saved; a missing trip mirror must not fail the Istoric request.
       this.logger.error(`Could not link refuel ${record.id} to a trip: ${(err as Error).message}`);
@@ -122,6 +125,16 @@ export class TripFuelSyncService {
   async linkedExpenseId(recordId: number): Promise<number | null> {
     const e = await this.prisma.tripExpense.findUnique({ where: { maintenance_record_id: recordId }, select: { id: true } });
     return e?.id ?? null;
+  }
+
+  /** Link just created from the expense side (existing expense turned FUEL): its receipts become photos of the new record. */
+  async mirrorExpenseToRecord(expenseId: number, recordId: number): Promise<void> {
+    await this.mirror.copyAll('trip_expense', expenseId, 'maintenance', recordId);
+  }
+
+  /** Expense just linked to an existing record: the record's photos show on the expense too. */
+  async mirrorRecordToExpense(recordId: number, expenseId: number): Promise<void> {
+    await this.mirror.copyAll('maintenance', recordId, 'trip_expense', expenseId);
   }
 
   /** Receipt photos of an expense that was removed by the record's cascade. */

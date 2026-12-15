@@ -27,7 +27,8 @@ export class AttachmentCleanupService {
         where: { context_type: { in: contextTypes }, context_id: { in: contextIds }, status: { not: 'DELETED' } },
         select: { id: true, file_key: true },
       });
-      await Promise.all(files.map(file => this.remove(file)));
+      // One by one: mirrored rows of the same object must see each other's state.
+      for (const file of files) await this.remove(file);
     } catch (err) {
       this.logger.error(`Could not look up attachments to remove: ${(err as Error).message}`);
     }
@@ -36,7 +37,9 @@ export class AttachmentCleanupService {
   private async remove(file: { id: number; file_key: string }): Promise<void> {
     try {
       if ((await this.prisma.document.count({ where: { file_url: file.file_key } })) > 0) return;
-      await this.storage.deleteObject(file.file_key);
+      // A mirrored receipt (trip expense <-> Istoric refuel) shares its object with the other side's row.
+      const shared = await this.prisma.uploadedFile.count({ where: { file_key: file.file_key, id: { not: file.id }, status: { not: 'DELETED' } } });
+      if (shared === 0) await this.storage.deleteObject(file.file_key);
       await this.prisma.uploadedFile.update({
         where: { id: file.id },
         data: { status: 'DELETED', deleted_at: new Date() },
