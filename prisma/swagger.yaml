@@ -4363,15 +4363,6 @@ paths:
       summary: "Search places (OpenStreetMap data via Photon) for search-as-you-type"
       tags:
         - "geo"
-  /api/client-log:
-    post:
-      operationId: "ClientLogController_receive"
-      parameters: []
-      responses:
-        204:
-          description: ""
-      tags:
-        - "ClientLog"
 info:
   title: "History Auto Utility API"
   description: "API documentation for History Auto Utility"
