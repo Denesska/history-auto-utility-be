@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsDateString, IsInt, IsOptional, Min } from 'class-validator';
 import { TripExpenseCategory } from '@prisma/client';
+import { MergedWithDto } from './duplicate.dto';
 
 export class TripCategorySummaryDto {
   @ApiProperty({ enum: TripExpenseCategory }) category: TripExpenseCategory;
@@ -24,6 +25,13 @@ export class TripSummaryDto {
   @ApiProperty() moment_count: number;
 }
 
+export class TripExpenseVignetteInfoDto {
+  @ApiProperty({ example: 'HU' }) country_code: string;
+  @ApiPropertyOptional({ nullable: true, example: 'days10', description: 'null when the document\'s dates no longer match any standard period.' }) duration_key: string | null;
+  @ApiProperty({ description: 'First valid day (the document\'s issue date).' }) start_date: Date;
+  @ApiProperty({ description: 'Last valid day (the document\'s expiry date).' }) expiry_date: Date;
+}
+
 export class TripExpenseDto {
   @ApiProperty() id: number;
   @ApiProperty() trip_id: number;
@@ -41,6 +49,8 @@ export class TripExpenseDto {
   @ApiPropertyOptional({ nullable: true }) energy_kwh: number | null;
   @ApiPropertyOptional({ nullable: true }) mileage: number | null;
   @ApiPropertyOptional({ nullable: true, description: 'The Istoric refuel (ALIMENTARE record) this FUEL expense is linked to.' }) maintenance_record_id: number | null;
+  @ApiPropertyOptional({ nullable: true, description: 'The vignette (ROV) document this TOLLS expense created.' }) document_id: number | null;
+  @ApiPropertyOptional({ type: TripExpenseVignetteInfoDto, nullable: true, description: 'Vignette details read from the linked document; null when there is none.' }) vignette: TripExpenseVignetteInfoDto | null;
   @ApiPropertyOptional({ nullable: true }) location_name: string | null;
   @ApiPropertyOptional({ nullable: true }) country_code: string | null;
   @ApiPropertyOptional({ nullable: true }) latitude: number | null;
@@ -49,6 +59,7 @@ export class TripExpenseDto {
   @ApiPropertyOptional({ nullable: true }) notes: string | null;
   @ApiProperty() created_at: Date;
   @ApiProperty() updated_at: Date;
+  @ApiPropertyOptional({ type: MergedWithDto, description: 'Only on create: this expense was merged into one another user already logged (no new expense was created).' }) merged_with?: MergedWithDto;
 }
 
 export class TripMomentDto {
@@ -104,6 +115,9 @@ export class TripListItemDto {
 export class TripDetailDto extends TripListItemDto {
   @ApiProperty({ type: [TripExpenseDto], description: 'Descending by spent_at.' }) expenses: TripExpenseDto[];
   @ApiProperty({ type: [TripMomentDto], description: 'Descending by happened_at.' }) moments: TripMomentDto[];
+  @ApiProperty({ enum: ['car', 'shared'], description: 'How the caller reaches the trip: via the car, or only because the trip was shared with them.' }) access: 'car' | 'shared';
+  @ApiProperty({ description: 'Caller is the trip creator or the car owner and may manage sharing.' }) can_share: boolean;
+  @ApiProperty({ description: 'Caller has access to the car; false = no vignette document, FUEL expenses stay plain (no Istoric record).' }) car_access: boolean;
 }
 
 export class TripHighlightDto {

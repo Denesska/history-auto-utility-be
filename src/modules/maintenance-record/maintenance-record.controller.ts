@@ -187,6 +187,7 @@ export class MaintenanceRecordController {
     description: 'The maintenance record has been successfully created.',
     type: MaintenanceRecordDto,
   })
+  @ApiResponse({ status: 409, description: 'code POSSIBLE_DUPLICATE: body { code, same_user, message, candidate: { kind, id, by_user_name, date, amount, currency, category_or_type, description, location_name } }. Resend with duplicate_resolution merge (+ merge_into) or separate; same_user=true only allows separate.' })
   async createMaintenanceRecord(
     @Req() req: RequestWithUser,
     @Body() createMaintenanceRecordDto: CreateMaintenanceRecordDto,

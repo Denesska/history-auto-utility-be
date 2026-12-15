@@ -30,7 +30,7 @@ ${hint}
 Rules:
 - NEVER invent values. Use null for anything not printed or not reliably inferable. Do not guess.
 - detected = false (and everything else null/empty) when the file is not a readable receipt/bill.
-- category: FUEL (fuel/charging), ACCOMMODATION (hotel, hostel, rental apartment), FOOD (restaurant, cafe, groceries for eating), TOLLS (tolls, vignettes, ferries/bridges), PARKING, ACTIVITIES (museums, tickets, tours, entertainment), SHOPPING (shops, souvenirs), OTHER.
+- category: FUEL (fuel/charging), ACCOMMODATION (hotel, hostel, rental apartment), FOOD (restaurant, cafe, groceries for eating), TOLLS (tolls, vignettes, ferries/bridges), PARKING, FINES (traffic or parking fines, penalties), ACTIVITIES (museums, tickets, tours, entertainment), SHOPPING (shops, souvenirs), OTHER.
 - amount: the FINAL TOTAL PAID, including VAT and tip when shown. Not a subtotal, not the VAT amount, not the amount handed over or change. Decimal number with a dot.
 - currency: ISO 4217 code. Take it from the printed code/symbol; otherwise infer it from the country of the merchant.
 - date: YYYY-MM-DD, the date of the purchase/stay end (for hotels, the invoice date or check-out). Receipts may print DD.MM.YYYY or MM/DD/YYYY: disambiguate using the country (US/CA/PH commonly MM/DD, most others DD/MM) and by which value cannot be a month. If still ambiguous, pick the most plausible and add a warning. time: HH:mm 24h, only if printed.

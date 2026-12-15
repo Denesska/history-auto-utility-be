@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Trip, TripExpense, TripExpenseCategory, TripMoment } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CarAccessService } from '../car-access/car-access.service';
@@ -10,7 +10,11 @@ import { CreateMaintenanceRecordDto } from '../maintenance-record/dto/create-mai
 import { UpdateMaintenanceRecordDto } from '../maintenance-record/dto/update-maintenance-record.dto';
 import { ServiceType } from '../document/enum/service-type.enum';
 import { ServiceCategory } from '../document/enum/service-category.enum';
+import { TripAccessService } from './trip-access.service';
 import { TripConversion, TripFuelSyncService } from './trip-fuel-sync.service';
+import { TripExpenseView, TripVignetteService } from './trip-vignette.service';
+import { DupIncoming, DupHit, ExpenseDuplicateService, MergedWith } from './expense-duplicate.service';
+import { hasTimeOfDay } from './trip-fuel-sync.service';
 import { CreateTripDto } from './dto/create-trip.dto';
 import { UpdateTripDto } from './dto/update-trip.dto';
 import { CreateTripExpenseDto } from './dto/create-trip-expense.dto';
@@ -18,9 +22,19 @@ import { UpdateTripExpenseDto } from './dto/update-trip-expense.dto';
 import { CreateTripMomentDto } from './dto/create-trip-moment.dto';
 import { UpdateTripMomentDto } from './dto/update-trip-moment.dto';
 import { FinishTripDto, TripHighlightDto, TripPhotoDto, TripSummaryDto } from './dto/trip.dto';
+import { SharedTripDto } from './dto/trip-access.dto';
 
 export type TripWithSummary = Trip & { summary: TripSummaryDto };
-export type TripDetail = TripWithSummary & { expenses: TripExpense[]; moments: TripMoment[] };
+export type TripDetail = TripWithSummary & {
+  expenses: TripExpenseView[];
+  moments: TripMoment[];
+  /** How the caller reaches the trip: through the car, or only because the trip was shared with them. */
+  access: 'car' | 'shared';
+  /** The caller may manage who the trip is shared with (trip creator or car owner). */
+  can_share: boolean;
+  /** The caller has access to the trip's car (false = shared-trip-only: no Istoric refuel, no vignette document). */
+  car_access: boolean;
+};
 
 /** Everything the Jurnal story generator needs about a trip (no plate/VIN, no user ids). */
 export interface TripStoryContext {
@@ -78,6 +92,9 @@ export class TripService {
     private readonly uploads: UploadService,
     private readonly maintenance: MaintenanceRecordService,
     private readonly fuelSync: TripFuelSyncService,
+    private readonly vignettes: TripVignetteService,
+    private readonly access: TripAccessService,
+    private readonly duplicates: ExpenseDuplicateService,
   ) {}
 
   // ------------------------------------------------------------------ trips
@@ -122,7 +139,44 @@ export class TripService {
       where: { trip_id: id },
       orderBy: [{ happened_at: 'desc' }, { id: 'desc' }],
     });
-    return { ...trip, summary: summarize(expenses, moments.length), expenses, moments };
+    const carAccess = await this.access.hasCarAccess(trip.car_id, userId);
+    return {
+      ...trip,
+      summary: summarize(expenses, moments.length),
+      expenses: await this.vignettes.attach(expenses),
+      moments,
+      access: carAccess ? 'car' : 'shared',
+      can_share: await this.access.isTripAdmin(trip, userId),
+      car_access: carAccess,
+    };
+  }
+
+  /** Trips shared with the user (accepted and pending), shaped like the list items plus pending / creator / car label. */
+  async getSharedTrips(userId: number): Promise<SharedTripDto[]> {
+    const rows = await this.prisma.tripUserAccess.findMany({
+      where: { user_id: userId },
+      orderBy: { created_at: 'desc' },
+      include: {
+        trip: {
+          include: {
+            expenses: true,
+            _count: { select: { moments: true } },
+            car: { select: { make: true, model: true } },
+            user: { select: { id: true, email: true, first_name: true, last_name: true, picture: true } },
+          },
+        },
+      },
+    });
+    return rows
+      .map(({ trip: { expenses, _count, car, user, ...trip }, accepted_at }) => ({
+        ...trip,
+        summary: summarize(expenses, _count.moments),
+        pending: !accepted_at,
+        accepted_at,
+        car_label: `${car.make} ${car.model}`.trim(),
+        creator: user,
+      }))
+      .sort((a, b) => b.start_date.getTime() - a.start_date.getTime() || b.id - a.id);
   }
 
   async updateTrip(id: number, dto: UpdateTripDto, userId: number): Promise<TripWithSummary> {
@@ -158,10 +212,16 @@ export class TripService {
   }
 
   async deleteTrip(id: number, userId: number): Promise<Trip> {
-    await this.findTripOrNotFound(id, userId);
+    const existing = await this.findTripOrNotFound(id, userId);
+    // Deleting also cleans up Istoric / Documents of the car; a shared-trip-only user can't touch those.
+    if (!(await this.access.hasCarAccess(existing.car_id, userId))) {
+      throw new ForbiddenException({ code: 'TRIP_NO_CAR_ACCESS', message: 'Only users with access to the car can delete the trip' });
+    }
     const expenseIds = (await this.prisma.tripExpense.findMany({ where: { trip_id: id }, select: { id: true } })).map(e => e.id);
     const momentIds = (await this.prisma.tripMoment.findMany({ where: { trip_id: id }, select: { id: true } })).map(m => m.id);
+    const documentIds = (await this.prisma.tripExpense.findMany({ where: { trip_id: id, document_id: { not: null } }, select: { document_id: true } })).map(e => e.document_id);
     const trip = await this.prisma.trip.delete({ where: { id } });
+    for (const documentId of documentIds) await this.vignettes.remove(documentId, userId);
     await this.attachments.removeFor(['trip_expense'], expenseIds);
     await this.attachments.removeFor(['trip_moment'], momentIds);
     return trip;
@@ -259,16 +319,34 @@ export class TripService {
 
   // ------------------------------------------------------------------ expenses
 
-  async addExpense(tripId: number, dto: CreateTripExpenseDto, userId: number): Promise<TripExpense> {
+  /**
+   * Besides creating, an expense somebody else already logged for the same purchase (same trip + category, or for
+   * FUEL the car's unlinked Istoric refuel) is merged into instead of duplicated (`merged_with` set, nothing created);
+   * an unsure match or one of the caller's own throws 409 POSSIBLE_DUPLICATE until `duplicate_resolution` is sent.
+   */
+  async addExpense(tripId: number, dto: CreateTripExpenseDto, userId: number): Promise<TripExpenseView & { merged_with?: MergedWith }> {
     const trip = await this.findTripOrNotFound(tripId, userId);
     const spentAt = new Date(dto.spent_at);
     const currency = normalizeCurrency(dto.currency);
+    // Shared-trip-only users have no car access: no Istoric refuel, no vignette document.
+    const carAccess = await this.access.hasCarAccess(trip.car_id, userId);
+    if (dto.vignette) {
+      if (dto.category !== 'TOLLS') throw new BadRequestException('vignette is only allowed for TOLLS expenses');
+      if (!carAccess) throw noCarAccess();
+      this.vignettes.validate(dto.vignette);
+    }
+    if (dto.duplicate_resolution !== 'separate') {
+      const merged = await this.mergeIfDuplicate(trip, dto, spentAt, currency, carAccess, userId);
+      if (merged) return merged;
+    }
     // A FUEL expense is the same refuel as an Istoric ALIMENTARE record: create that first, then link it.
-    const record = dto.category === 'FUEL'
+    const record = dto.category === 'FUEL' && carAccess
       ? await this.maintenance.createMaintenanceRecord(
         refuelRecord({ ...dto, currency, spent_at: spentAt, fuel_liters: dto.fuel_liters ?? null, energy_kwh: dto.energy_kwh ?? null, mileage: dto.mileage ?? null, notes: dto.notes ?? null }, trip.car_id),
-        userId, { skipTripSync: true })
+        userId, { skipTripSync: true, skipDuplicateCheck: true })
       : null;
+    // A vignette expense also buys the car's ROV document.
+    const documentId = dto.vignette ? await this.vignettes.create(trip.car_id, userId, dto.vignette, { amount: dto.amount, currency, spentAt }) : null;
     let created: TripExpense;
     try {
       created = await this.prisma.tripExpense.create({
@@ -286,6 +364,7 @@ export class TripService {
         energy_kwh: dto.energy_kwh ?? null,
         mileage: dto.mileage ?? null,
         maintenance_record_id: record?.id ?? null,
+        document_id: documentId,
         location_name: dto.location_name?.trim() || null,
         country_code: dto.country_code ?? null,
         latitude: dto.latitude ?? null,
@@ -297,15 +376,95 @@ export class TripService {
     } catch (err) {
       // Both rows or neither: the expense failed, so take the just-created refuel back out of Istoric.
       if (record) await this.maintenance.deleteMaintenanceRecord(record.id, userId).catch(() => undefined);
+      await this.vignettes.remove(documentId, userId);
       throw err;
     }
     await this.extendTripDates(trip, spentAt);
-    return created;
+    return (await this.vignettes.attach([created]))[0];
   }
 
-  async updateExpense(expenseId: number, dto: UpdateTripExpenseDto, userId: number): Promise<TripExpense> {
+  /** null = no duplicate, create normally. Otherwise the existing entry that absorbed this one (or throws 409). */
+  private async mergeIfDuplicate(
+    trip: Trip, dto: CreateTripExpenseDto, spentAt: Date, currency: string, carAccess: boolean, userId: number,
+  ): Promise<(TripExpenseView & { merged_with: MergedWith }) | null> {
+    const incoming: DupIncoming = {
+      amount: dto.amount, currency, at: spentAt, timeKnown: dto.spent_time_known ?? true,
+      liters: dto.fuel_liters, kwh: dto.energy_kwh, mileage: dto.mileage, notes: dto.notes, description: dto.description,
+      location_name: dto.location_name, country_code: dto.country_code, latitude: dto.latitude, longitude: dto.longitude, location_source: dto.location_source,
+    };
+    const wantsMerge = dto.duplicate_resolution === 'merge';
+    let hit: DupHit | null;
+    if (wantsMerge && dto.merge_into) {
+      hit = await this.duplicates.resolveRef(dto.merge_into, { tripId: trip.id, carId: carAccess ? trip.car_id : undefined });
+      if (!hit) throw new NotFoundException('The entry to merge into was not found');
+    } else {
+      hit = await this.duplicates.findForTrip(trip, dto.category, incoming, userId, carAccess);
+    }
+    if (!hit) return null;
+    if (hit.sameUser || (hit.verdict === 'unsure' && !wantsMerge)) throw this.duplicates.possibleDuplicate(hit);
+
+    let target = hit.target;
+    // A record that is the Istoric side of a trip expense is merged through that expense.
+    if (target.kind === 'maintenance_record' && target.record.trip_expense?.trip_id === trip.id) target = { kind: 'trip_expense', expense: target.record.trip_expense };
+    if (target.kind === 'trip_expense') {
+      const view = await this.mergeIntoExpense(target.expense, incoming, carAccess, userId);
+      return { ...view, merged_with: hit.mergedWith };
+    }
+    // An unlinked Istoric refuel: link a new expense of this trip to it instead of creating a second record.
+    if (target.record.trip_expense) return null; // linked to another trip's expense: can't link twice, create separately
+    const patch = this.duplicates.recordFillPatch(target.record, incoming);
+    const record = Object.keys(patch).length
+      ? await this.maintenance.updateMaintenanceRecord(target.record.id, patch as UpdateMaintenanceRecordDto, userId, { skipTripSync: true })
+      : target.record;
+    const created = await this.prisma.tripExpense.create({
+      data: {
+        trip_id: trip.id,
+        user_id: userId,
+        category: dto.category,
+        spent_at: record.service_date,
+        spent_time_known: hasTimeOfDay(record.service_date),
+        description: record.description,
+        amount: record.cost,
+        currency: normalizeCurrency(record.currency),
+        ...(await this.convert(record.cost, normalizeCurrency(record.currency), trip.currency, record.service_date)),
+        fuel_liters: record.fuel_liters,
+        energy_kwh: record.energy_kwh,
+        mileage: record.mileage,
+        maintenance_record_id: record.id,
+        location_name: dto.location_name?.trim() || null,
+        country_code: dto.country_code ?? null,
+        latitude: dto.latitude ?? null,
+        longitude: dto.longitude ?? null,
+        location_source: dto.location_source ?? null,
+        notes: record.notes,
+      },
+    });
+    await this.fuelSync.mirrorRecordToExpense(record.id, created.id);
+    await this.extendTripDates(trip, record.service_date);
+    return { ...(await this.vignettes.attach([created]))[0], merged_with: hit.mergedWith };
+  }
+
+  /** Fills the empty fields of an existing expense from the incoming one and keeps its linked Istoric record in step. */
+  private async mergeIntoExpense(expense: TripExpense, incoming: DupIncoming, carAccess: boolean, userId: number): Promise<TripExpenseView> {
+    const patch = this.duplicates.expenseFillPatch(expense, incoming);
+    const updated = Object.keys(patch).length ? await this.prisma.tripExpense.update({ where: { id: expense.id }, data: patch }) : expense;
+    if (expense.maintenance_record_id != null && Object.keys(patch).length) {
+      const recordPatch = await this.duplicates.recordPatchFromExpense(expense.maintenance_record_id, patch, updated);
+      if (recordPatch) {
+        // Through the service when the caller can see Istoric (keeps the car's mileage in step); shared-trip-only users write the mirror directly.
+        if (carAccess) await this.maintenance.updateMaintenanceRecord(expense.maintenance_record_id, recordPatch as UpdateMaintenanceRecordDto, userId, { skipTripSync: true });
+        else await this.prisma.maintenanceRecord.update({ where: { id: expense.maintenance_record_id }, data: { ...recordPatch, service_date: recordPatch.service_date ? new Date(recordPatch.service_date) : undefined } });
+      }
+    }
+    return (await this.vignettes.attach([updated]))[0];
+  }
+
+  async updateExpense(expenseId: number, dto: UpdateTripExpenseDto, userId: number): Promise<TripExpenseView> {
     rejectNull(dto, ['category', 'spent_at', 'spent_time_known', 'description', 'amount', 'currency']);
     const { expense, trip } = await this.findExpenseOrNotFound(expenseId, userId);
+    const carAccess = await this.access.hasCarAccess(trip.car_id, userId);
+    // An expense mirrored in Istoric / Documents can only be edited by someone who can see those records.
+    if (!carAccess && (expense.maintenance_record_id != null || expense.document_id != null || dto.vignette)) throw noCarAccess();
 
     const amount = dto.amount ?? expense.amount;
     const currency = dto.currency !== undefined ? normalizeCurrency(dto.currency) : expense.currency;
@@ -315,6 +474,10 @@ export class TripService {
       || spentAt.getTime() !== expense.spent_at.getTime();
 
     const category = dto.category ?? expense.category;
+    if (dto.vignette) {
+      if (category !== 'TOLLS') throw new BadRequestException('vignette is only allowed for TOLLS expenses');
+      this.vignettes.validate(dto.vignette);
+    }
     const merged = {
       description: dto.description ?? expense.description,
       amount,
@@ -331,11 +494,25 @@ export class TripService {
     let recordToDelete: number | null = null;
     if (category === 'FUEL' && recordId != null) {
       await this.maintenance.updateMaintenanceRecord(recordId, refuelRecord(merged, trip.car_id) as UpdateMaintenanceRecordDto, userId, { skipTripSync: true });
-    } else if (category === 'FUEL') {
-      createdRecordId = recordId = (await this.maintenance.createMaintenanceRecord(refuelRecord(merged, trip.car_id), userId, { skipTripSync: true })).id;
+    } else if (category === 'FUEL' && carAccess) {
+      createdRecordId = recordId = (await this.maintenance.createMaintenanceRecord(refuelRecord(merged, trip.car_id), userId, { skipTripSync: true, skipDuplicateCheck: true })).id;
     } else if (recordId != null) {
       recordToDelete = recordId;
       recordId = null;
+    }
+
+    // Vignette document: kept only while the expense is TOLLS and has a vignette; null/absent-with-category-change removes it.
+    let documentId = expense.document_id;
+    let documentToDelete: number | null = null;
+    let createdDocumentId: number | null = null;
+    if (category !== 'TOLLS' || dto.vignette === null) {
+      documentToDelete = documentId;
+      documentId = null;
+    } else if (dto.vignette) {
+      if (documentId != null) await this.vignettes.update(documentId, userId, dto.vignette, { amount, currency, spentAt });
+      else createdDocumentId = documentId = await this.vignettes.create(trip.car_id, userId, dto.vignette, { amount, currency, spentAt });
+    } else if (documentId != null && (amount !== expense.amount || currency !== expense.currency)) {
+      await this.vignettes.syncPrice(documentId, userId, { amount, currency });
     }
 
     let updated: TripExpense;
@@ -354,6 +531,7 @@ export class TripService {
         energy_kwh: dto.energy_kwh,
         mileage: dto.mileage,
         maintenance_record_id: recordId,
+        document_id: documentId,
         location_name: dto.location_name !== undefined ? dto.location_name?.trim() || null : undefined,
         country_code: dto.country_code,
         latitude: dto.latitude,
@@ -364,16 +542,23 @@ export class TripService {
     });
     } catch (err) {
       if (createdRecordId != null) await this.maintenance.deleteMaintenanceRecord(createdRecordId, userId).catch(() => undefined);
+      await this.vignettes.remove(createdDocumentId, userId);
       throw err;
     }
+    await this.vignettes.remove(documentToDelete, userId);
+    // The expense just became a refuel: photos it already had show on the new Istoric record too.
+    if (createdRecordId != null) await this.fuelSync.mirrorExpenseToRecord(expenseId, createdRecordId);
     // FUEL -> other category: the refuel no longer belongs in Istoric (the expense was unlinked first, so it survives).
     if (recordToDelete != null) await this.maintenance.deleteMaintenanceRecord(recordToDelete, userId);
     if (dto.spent_at) await this.extendTripDates(trip, spentAt);
-    return updated;
+    return (await this.vignettes.attach([updated]))[0];
   }
 
   async deleteExpense(expenseId: number, userId: number): Promise<TripExpense> {
-    const { expense: existing } = await this.findExpenseOrNotFound(expenseId, userId);
+    const { expense: existing, trip } = await this.findExpenseOrNotFound(expenseId, userId);
+    if ((existing.maintenance_record_id != null || existing.document_id != null) && !(await this.access.hasCarAccess(trip.car_id, userId))) {
+      throw noCarAccess();
+    }
     if (existing.maintenance_record_id != null) {
       // Deleting the Istoric refuel removes this expense (FK cascade) and its receipt photos.
       await this.maintenance.deleteMaintenanceRecord(existing.maintenance_record_id, userId);
@@ -381,6 +566,7 @@ export class TripService {
     }
     const expense = await this.prisma.tripExpense.delete({ where: { id: expenseId } });
     await this.attachments.removeFor(['trip_expense'], [expenseId]);
+    await this.vignettes.remove(existing.document_id, userId);
     return expense;
   }
 
@@ -572,11 +758,8 @@ export class TripService {
   private async findTripOrNotFound(id: number, userId: number): Promise<Trip> {
     const trip = await this.prisma.trip.findUnique({ where: { id } });
     if (!trip) throw new NotFoundException('Trip not found');
-    try {
-      await this.carAccess.assertHasAccess(trip.car_id, userId);
-    } catch {
-      throw new NotFoundException('Trip not found');
-    }
+    // Car access (as before) or an accepted trip share.
+    if (!(await this.access.hasTripAccess(trip, userId))) throw new NotFoundException('Trip not found');
     return trip;
   }
 
@@ -669,6 +852,11 @@ function refuelRecord(
     mileage: e.mileage,
     notes: e.notes,
   } as unknown as CreateMaintenanceRecordDto;
+}
+
+/** 400 for a shared-trip-only user touching something that lives in the car's Istoric / Documents. */
+function noCarAccess(): BadRequestException {
+  return new BadRequestException({ code: 'TRIP_NO_CAR_ACCESS', message: 'This needs access to the trip\'s car' });
 }
 
 function rejectNull(dto: object, fields: string[]): void {

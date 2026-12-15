@@ -36,7 +36,8 @@ export class TripController {
 
   @Post(':id/expense')
   @ApiOperation({ summary: 'Add an expense to a trip (converted to the trip currency on spent_at)' })
-  @ApiResponse({ status: 201, type: TripExpenseDto })
+  @ApiResponse({ status: 201, type: TripExpenseDto, description: 'Created, or (merged_with set) merged into an entry another user already logged.' })
+  @ApiResponse({ status: 409, description: 'code POSSIBLE_DUPLICATE: body { code, same_user, message, candidate: { kind, id, by_user_name, date, amount, currency, category_or_type, description, location_name } }. Resend with duplicate_resolution merge (+ merge_into) or separate; same_user=true only allows separate.' })
   addExpense(@Req() req: RequestWithUser, @Param('id', ParseIntPipe) id: number, @Body() dto: CreateTripExpenseDto) {
     return this.tripService.addExpense(id, dto, req.user.id);
   }

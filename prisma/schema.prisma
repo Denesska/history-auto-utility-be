@@ -24,6 +24,8 @@ model User {
   activity_days                 UserActivityDay[]
   cars                          Car[]
   trips                         Trip[]
+  trip_accesses                 TripUserAccess[]          @relation("TripAccessUser")
+  trip_invites_sent             TripUserAccess[]          @relation("TripAccessInvitedBy")
   trip_expenses                 TripExpense[]
   trip_moments                  TripMoment[]
   refresh_token                 String?
@@ -279,6 +281,10 @@ enum NotificationType {
   BUSINESS_ACCESS_REJECTED
   // App-admin only: a user (or the global cap) hit the AI usage guard. Account-level, see AiUsageService.
   AI_QUOTA_BLOCKED
+  // Single-trip sharing (TripUserAccess) — personal context only.
+  TRIP_SHARED
+  TRIP_SHARE_ACCEPTED
+  TRIP_SHARE_REMOVED
 }
 
 enum DocumentExpiryType {
@@ -430,6 +436,8 @@ model Document {
   // the structured link, independent of it.
   supplier_id          Int?
   supplier             Supplier? @relation(fields: [supplier_id], references: [id], onDelete: SetNull)
+  /// Trip expense that bought this vignette (set when created from a trip).
+  trip_expense         TripExpense?
 }
 
 model MaintenanceRecord {
@@ -471,6 +479,8 @@ model MaintenanceRecord {
   soc_start            Float?
   soc_end              Float?
   created_at           DateTime                    @default(now())
+  // Who logged it (plain id, no relation); null = unknown (legacy rows, imports). Used by the refuel duplicate detector.
+  created_by_user_id   Int?
   car                  Car                         @relation(fields: [car_id], references: [id], onDelete: Cascade)
   parts                MaintenancePart[]
   // Plan items this record resets (oil change + air filter in one visit, ...).
@@ -808,7 +818,8 @@ model UploadedFile {
   context_type       String
   context_id         Int?
   original_file_name String
-  file_key           String       @unique
+  /// Not unique: a trip-expense receipt and the linked Istoric refuel share one stored object (one row per context).
+  file_key           String
   mime_type          String
   size               Int
   status             UploadStatus @default(PENDING)
@@ -819,6 +830,7 @@ model UploadedFile {
 
   @@index([user_id])
   @@index([context_type, context_id])
+  @@index([file_key])
   @@map("uploaded_files")
 }
 
@@ -1285,6 +1297,7 @@ enum TripExpenseCategory {
   FOOD
   TOLLS
   PARKING
+  FINES
   ACTIVITIES
   SHOPPING
   OTHER
@@ -1318,9 +1331,27 @@ model Trip {
   updated_at       DateTime      @updatedAt
   expenses         TripExpense[]
   moments          TripMoment[]
+  shared_users     TripUserAccess[]
 
   @@index([car_id])
   @@index([journal_entry_id])
+}
+
+/// A trip shared with another app user (no roles: full read/write on the trip, not on the car). Pending = accepted_at null.
+model TripUserAccess {
+  id                 Int       @id @default(autoincrement())
+  trip_id            Int
+  trip               Trip      @relation(fields: [trip_id], references: [id], onDelete: Cascade)
+  user_id            Int
+  user               User      @relation("TripAccessUser", fields: [user_id], references: [id], onDelete: Cascade)
+  invited_by_user_id Int?
+  invited_by         User?     @relation("TripAccessInvitedBy", fields: [invited_by_user_id], references: [id], onDelete: SetNull)
+  accepted_at        DateTime?
+  created_at         DateTime  @default(now())
+
+  @@unique([trip_id, user_id])
+  @@index([user_id])
+  @@index([trip_id])
 }
 
 model TripExpense {
@@ -1350,6 +1381,9 @@ model TripExpense {
   /// The Istoric refuel (ALIMENTARE) this expense is the same money as; deleting the record removes the expense.
   maintenance_record_id Int?             @unique
   maintenance_record MaintenanceRecord?  @relation(fields: [maintenance_record_id], references: [id], onDelete: Cascade)
+  /// The vignette (ROV) Document this TOLLS expense bought; deleting the document just unlinks it.
+  document_id        Int?                @unique
+  document           Document?           @relation(fields: [document_id], references: [id], onDelete: SetNull)
   location_name      String?
   /// ISO-3166 alpha-2.
   country_code       String?

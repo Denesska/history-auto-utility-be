@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { MaintenanceRecord, MaintenancePart, MaintenanceRecordPlanItem, PlanItemKey, ServiceCategory } from '@prisma/client';
+import { MaintenanceRecord, MaintenancePart, MaintenanceRecordPlanItem, PlanItemKey, ServiceCategory, ServiceType } from '@prisma/client';
 import {PrismaService} from "../../prisma/prisma.service";
 import {CreateMaintenanceRecordDto} from "./dto/create-maintenance-record.dto";
 import {UpdateMaintenanceRecordDto} from "./dto/update-maintenance-record.dto";
@@ -8,7 +8,8 @@ import { AttachmentCleanupService } from '../storage/attachment-cleanup.service'
 import { CarAccessService } from '../car-access/car-access.service';
 import { SupplierService } from '../supplier/supplier.service';
 import { ExchangeRateService } from '../exchange-rate/exchange-rate.service';
-import { TripFuelSyncService } from '../trip/trip-fuel-sync.service';
+import { TripFuelSyncService, hasTimeOfDay } from '../trip/trip-fuel-sync.service';
+import { DupIncoming, ExpenseDuplicateService, MergedWith } from '../trip/expense-duplicate.service';
 import { deriveCategoryFromItems } from './plan-item.catalog';
 import { sanitizeCustomItems } from './custom-items.util';
 import { ChargingLoss, NO_CHARGING_LOSS, computeChargingLoss } from './import/charging-loss';
@@ -63,16 +64,28 @@ export class MaintenanceRecordService {
         private supplierService: SupplierService,
         private exchangeRates: ExchangeRateService,
         private readonly tripFuelSync: TripFuelSyncService,
+        private readonly duplicates: ExpenseDuplicateService,
     ) {}
 
-    /** `skipTripSync`: set by the trip flow, which creates/links the TripExpense itself. */
-    async createMaintenanceRecord(data: CreateMaintenanceRecordDto, userId: number, opts: { skipTripSync?: boolean } = {}): Promise<MaintenanceRecordWithParts> {
+    /**
+     * `skipTripSync`: set by the trip flow, which creates/links the TripExpense itself.
+     * `skipDuplicateCheck`: set by the trip flow too, which ran its own duplicate check before getting here.
+     * Otherwise an entry somebody else already logged for the same purchase (same car, day, service type, amount ...)
+     * is merged into instead of duplicated: `merged_with` is set and the existing record is returned; an unsure
+     * match throws 409 POSSIBLE_DUPLICATE until the client resends with `duplicate_resolution`.
+     */
+    async createMaintenanceRecord(data: CreateMaintenanceRecordDto, userId: number, opts: { skipTripSync?: boolean; skipDuplicateCheck?: boolean } = {}): Promise<MaintenanceRecordWithParts & { merged_with?: MergedWith }> {
         await this.carAccess.assertHasAccess(data.car_id, userId);
+        if (!opts.skipDuplicateCheck && data.duplicate_resolution !== 'separate') {
+            const merged = await this.mergeIfDuplicate(data, userId);
+            if (merged) return merged;
+        }
         const supplierId = (await this.supplierService.resolveLinkedSupplierId(data.supplier_id, userId)) ?? null;
         const conversion = await this.convertCost(data.cost, data.currency ?? null, new Date(data.service_date));
         const record = await this.prisma.maintenanceRecord.create({
             data: {
                 car_id:           data.car_id,
+                created_by_user_id: userId,
                 service_date:     new Date(data.service_date),
                 mileage:          data.mileage,
                 description:      data.description,
@@ -106,6 +119,39 @@ export class MaintenanceRecordService {
         await this._syncActualMileage(record.car_id, record.mileage);
         if (!opts.skipTripSync) await this.tripFuelSync.onRefuelCreated(record, userId);
         return this._withChargingLossOne(await this._attachConsumptionSingle(withPlanItems(record)));
+    }
+
+    /** Folds a create request into the record another user already logged for the same purchase (null = none, create normally). */
+    private async mergeIfDuplicate(data: CreateMaintenanceRecordDto, userId: number): Promise<(MaintenanceRecordWithParts & { merged_with: MergedWith }) | null> {
+        const at = new Date(data.service_date);
+        const incoming: DupIncoming = {
+            amount: data.cost, currency: data.currency ?? 'RON', at, timeKnown: hasTimeOfDay(at),
+            liters: data.fuel_liters, kwh: data.energy_kwh, mileage: data.mileage, notes: data.notes, description: data.description,
+        };
+        const scope = { carId: data.car_id };
+        const wantsMerge = data.duplicate_resolution === 'merge';
+        const hit = wantsMerge && data.merge_into
+            ? await this.duplicates.resolveRef(data.merge_into, scope)
+            : await this.duplicates.findForCar(data.car_id, data.service_type as unknown as ServiceType, incoming, userId);
+        if (!hit) {
+            if (wantsMerge && data.merge_into) throw new NotFoundException('The entry to merge into was not found');
+            return null;
+        }
+        if (hit.sameUser || (hit.verdict === 'unsure' && !wantsMerge)) throw this.duplicates.possibleDuplicate(hit);
+        // A trip expense picked by the client: its linked record (if any) is the Istoric side of the same entry.
+        if (hit.target.kind === 'trip_expense') {
+            const linkedId = hit.target.expense.maintenance_record_id;
+            if (linkedId == null) return null;
+            hit.target = { kind: 'maintenance_record', record: { ...(await this.prisma.maintenanceRecord.findUniqueOrThrow({ where: { id: linkedId } })), trip_expense: hit.target.expense } };
+        }
+        const record = hit.target.record;
+        const patch = this.duplicates.recordFillPatch(record, incoming);
+        // Not skipping the trip sync: a linked expense is brought in step with the record.
+        const updated = Object.keys(patch).length
+            ? await this.updateMaintenanceRecord(record.id, patch as UpdateMaintenanceRecordDto, userId)
+            : await this._withChargingLossOne(await this._attachConsumptionSingle(withPlanItems(
+                await this.prisma.maintenanceRecord.findUniqueOrThrow({ where: { id: record.id }, include: RECORD_INCLUDE }))));
+        return { ...updated, merged_with: hit.mergedWith };
     }
 
     /** Adds the computed charging-loss fields. One car query per call (distinct car ids), never per record. */

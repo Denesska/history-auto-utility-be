@@ -1,9 +1,29 @@
-import { IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, Length, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
-import { Transform } from 'class-transformer';
+import { IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TripExpenseCategory } from '@prisma/client';
+import { VIGNETTE_DURATION_KEYS } from '../../document/vignette-country.config';
+import { DUPLICATE_RESOLUTIONS, DUPLICATE_RESOLUTION_DESCRIPTION, MergeIntoDto } from './duplicate.dto';
 
 export const LOCATION_SOURCES = ['gps', 'receipt', 'manual', 'search', 'map'] as const;
+
+/** The vignette a TOLLS expense bought; the backend keeps a ROV Document in step with it. */
+export class TripExpenseVignetteDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @IsString()
+  @Matches(/^[A-Z]{2}$/)
+  @ApiProperty({ example: 'HU', description: 'ISO-3166 alpha-2 country the vignette is valid in.' })
+  readonly country_code: string;
+
+  @IsIn(VIGNETTE_DURATION_KEYS)
+  @ApiProperty({ enum: VIGNETTE_DURATION_KEYS, example: 'days10', description: 'Validity period; must be one the country sells (BG: weekend, days7, months1, months3, year1; HU: days1, days10, months1, year1; ...). RO: year1.' })
+  readonly duration_key: string;
+
+  @IsOptional()
+  @IsDateString()
+  @ApiPropertyOptional({ example: '2026-07-02', description: 'First valid day; defaults to the expense\'s spent_at day.' })
+  readonly start_date?: string;
+}
 
 export class CreateTripExpenseDto {
   @IsEnum(TripExpenseCategory)
@@ -93,4 +113,21 @@ export class CreateTripExpenseDto {
   @MaxLength(5000)
   @ApiPropertyOptional()
   readonly notes?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => TripExpenseVignetteDto)
+  @ApiPropertyOptional({ type: TripExpenseVignetteDto, nullable: true, description: 'Only with category TOLLS. Creates/updates the car\'s ROV document; null on update removes it.' })
+  readonly vignette?: TripExpenseVignetteDto | null;
+
+  @IsOptional()
+  @IsIn(DUPLICATE_RESOLUTIONS)
+  @ApiPropertyOptional({ enum: DUPLICATE_RESOLUTIONS, description: DUPLICATE_RESOLUTION_DESCRIPTION })
+  readonly duplicate_resolution?: (typeof DUPLICATE_RESOLUTIONS)[number];
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => MergeIntoDto)
+  @ApiPropertyOptional({ type: MergeIntoDto, description: 'With duplicate_resolution "merge": the candidate to merge into (from the 409 body).' })
+  readonly merge_into?: MergeIntoDto;
 }
