@@ -76,6 +76,8 @@ export class TripMomentDto {
   @ApiPropertyOptional({ nullable: true }) latitude: number | null;
   @ApiPropertyOptional({ nullable: true }) longitude: number | null;
   @ApiPropertyOptional({ nullable: true }) location_source: string | null;
+  @ApiPropertyOptional({ nullable: true, description: 'Metres above sea level (Live snapshot).' }) altitude_m: number | null;
+  @ApiPropertyOptional({ nullable: true, description: 'km/h at the moment (Live snapshot).' }) speed_kmh: number | null;
   @ApiProperty() created_at: Date;
   @ApiProperty() updated_at: Date;
 }

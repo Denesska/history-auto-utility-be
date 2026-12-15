@@ -63,4 +63,18 @@ export class CreateTripMomentDto {
   @IsIn(LOCATION_SOURCES)
   @ApiPropertyOptional({ enum: LOCATION_SOURCES })
   readonly location_source?: (typeof LOCATION_SOURCES)[number];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-500)
+  @Max(9000)
+  @ApiPropertyOptional({ example: 312.5, nullable: true, description: 'Metres above sea level at the moment (Live snapshot).' })
+  readonly altitude_m?: number | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(400)
+  @ApiPropertyOptional({ example: 87.3, nullable: true, description: 'Speed in km/h at the moment (Live snapshot).' })
+  readonly speed_kmh?: number | null;
 }
