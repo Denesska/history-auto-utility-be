@@ -709,6 +709,30 @@ paths:
       summary: "Delete a custom maintenance profile and its overrides"
       tags:
         - "car-maintenance-profiles"
+  /api/car/battery-capacity/lookup:
+    post:
+      operationId: "CarController_lookupBatteryCapacity"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatteryCapacityLookupRequestDto"
+      responses:
+        200:
+          description: "Matching battery variants (possibly empty)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatteryCapacityLookupResultDto"
+        503:
+          description: "Lookup unavailable (code BATTERY_LOOKUP_UNAVAILABLE)."
+      security:
+        - cookie: []
+      summary: "Look up the usable battery capacity of an EV / plug-in hybrid online (AI + web search)"
+      tags:
+        - "car"
   /api/car:
     post:
       operationId: "CarController_createCar"
@@ -1055,6 +1079,84 @@ paths:
       summary: "AI fallback: suggest a service_category from a record's description/parts text. Suggestion only, does not save."
       tags:
         - "maintenance-record"
+  /api/maintenance-record/import/bmw-charging/preview:
+    post:
+      description: "Errors carry a stable `code` in the body: BMW_IMPORT_INVALID_FILE, BMW_IMPORT_NO_ROWS, BMW_IMPORT_FILE_TOO_LARGE."
+      operationId: "MaintenanceRecordController_previewBmwCharging"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: "object"
+              required:
+                - "file"
+                - "car_id"
+              properties:
+                file:
+                  type: "string"
+                  format: "binary"
+                car_id:
+                  type: "integer"
+                battery_capacity_kwh:
+                  type: "number"
+                  description: "Optional override of the estimated battery capacity."
+      responses:
+        201:
+          description: ""
+      security:
+        - bearer: []
+      summary: "Preview a MyBMW charging-history xlsx import for a car (parses + estimates + flags duplicates, writes nothing)"
+      tags:
+        - "maintenance-record"
+  /api/maintenance-record/import/bmw-charging/identify:
+    post:
+      description: "Cars = those accessible in the current account context, electric / plug-in hybrid, plus any car whose VIN suffix matches the file. Same error codes as preview."
+      operationId: "MaintenanceRecordController_identifyBmwCharging"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: "object"
+              required:
+                - "file"
+              properties:
+                file:
+                  type: "string"
+                  format: "binary"
+      responses:
+        201:
+          description: ""
+      security:
+        - bearer: []
+      summary: "Read the header of a MyBMW charging xlsx and list the cars it could be imported into (writes nothing)"
+      tags:
+        - "maintenance-record"
+  /api/maintenance-record/import/bmw-charging/commit:
+    post:
+      operationId: "MaintenanceRecordController_commitBmwCharging"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BmwChargingCommitDto"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BmwChargingCommitResultDto"
+      security:
+        - bearer: []
+      summary: "Create the reviewed MyBMW charging rows as ALIMENTARE records (duplicates skipped server-side)"
+      tags:
+        - "maintenance-record"
   /api/maintenance-record/all:
     get:
       operationId: "MaintenanceRecordController_getAllMaintenanceRecords"
@@ -1273,6 +1375,33 @@ paths:
       summary: "Get a signed read URL for a file"
       tags:
         - "upload"
+  /api/upload/{id}/thumb:
+    get:
+      description: "Generates the WebP thumbnail on first use, then 302s to a short-lived signed URL. w is 240, 480 (default) or 960."
+      operationId: "UploadController_getThumb"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+        - name: "w"
+          required: true
+          in: "query"
+          schema:
+            type: "string"
+      responses:
+        302:
+          description: "Redirect to the signed thumbnail URL."
+        413:
+          description: "Original image too large."
+        415:
+          description: "Not an image."
+      security:
+        - bearer: []
+      summary: "Redirect to a thumbnail of an image file"
+      tags:
+        - "upload"
   /api/upload/context/{contextType}/{contextId}:
     get:
       operationId: "UploadController_getFilesForContext"
@@ -1455,6 +1584,364 @@ paths:
       summary: "BNR cross rate between two currencies on a date (via RON)"
       tags:
         - "exchange-rate"
+  /api/trip/car/{carId}:
+    get:
+      operationId: "TripController_list"
+      parameters:
+        - name: "carId"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/TripListItemDto"
+      security:
+        - bearer: []
+      summary: "Trips of a car (newest start_date first) with their expense summary"
+      tags:
+        - "trip"
+  /api/trip:
+    post:
+      operationId: "TripController_create"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTripDto"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripListItemDto"
+      security:
+        - bearer: []
+      summary: "Create a trip"
+      tags:
+        - "trip"
+  /api/trip/{id}/expense:
+    post:
+      operationId: "TripController_addExpense"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTripExpenseDto"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripExpenseDto"
+      security:
+        - bearer: []
+      summary: "Add an expense to a trip (converted to the trip currency on spent_at)"
+      tags:
+        - "trip"
+  /api/trip/expense/{expenseId}:
+    put:
+      operationId: "TripController_updateExpense"
+      parameters:
+        - name: "expenseId"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTripExpenseDto"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripExpenseDto"
+      security:
+        - bearer: []
+      summary: "Update a trip expense"
+      tags:
+        - "trip"
+    delete:
+      operationId: "TripController_deleteExpense"
+      parameters:
+        - name: "expenseId"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripExpenseDto"
+      security:
+        - bearer: []
+      summary: "Delete a trip expense (and its receipt files); linked memories are kept as standalone"
+      tags:
+        - "trip"
+  /api/trip/{id}/moment:
+    post:
+      operationId: "TripController_addMoment"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTripMomentDto"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripMomentDto"
+      security:
+        - bearer: []
+      summary: "Add a moment (a note, optionally with photos) to a trip"
+      tags:
+        - "trip"
+  /api/trip/moment/{momentId}:
+    put:
+      operationId: "TripController_updateMoment"
+      parameters:
+        - name: "momentId"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTripMomentDto"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripMomentDto"
+      security:
+        - bearer: []
+      summary: "Update a trip moment"
+      tags:
+        - "trip"
+    delete:
+      operationId: "TripController_deleteMoment"
+      parameters:
+        - name: "momentId"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripMomentDto"
+      security:
+        - bearer: []
+      summary: "Delete a trip moment (and its photos)"
+      tags:
+        - "trip"
+  /api/trip/{id}/finish:
+    post:
+      operationId: "TripController_finish"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FinishTripDto"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripDetailDto"
+        400:
+          description: "TRIP_INVALID_END_DATE / TRIP_INVALID_END_MILEAGE."
+      security:
+        - bearer: []
+      summary: "Mark the trip finished (sets finished_at, end_date, optional end_mileage); unlocks the AI story"
+      tags:
+        - "trip"
+  /api/trip/{id}/reopen:
+    post:
+      operationId: "TripController_reopen"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripDetailDto"
+      security:
+        - bearer: []
+      summary: "Reopen a finished trip (clears finished_at, keeps end_date)"
+      tags:
+        - "trip"
+  /api/trip/{id}/highlights:
+    get:
+      operationId: "TripController_highlights"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/TripHighlightDto"
+      security:
+        - bearer: []
+      summary: "Data-driven key-point suggestions for the story (no AI)"
+      tags:
+        - "trip"
+  /api/trip/{id}/photos:
+    get:
+      operationId: "TripController_photos"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/TripPhotoDto"
+      security:
+        - bearer: []
+      summary: "All memory photos of the trip, oldest first"
+      tags:
+        - "trip"
+  /api/trip/{id}:
+    get:
+      operationId: "TripController_get"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripDetailDto"
+        404:
+          description: "Trip not found."
+      security:
+        - bearer: []
+      summary: "Trip with all expenses and moments (newest first) and summary"
+      tags:
+        - "trip"
+    put:
+      operationId: "TripController_update"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateTripDto"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripListItemDto"
+      security:
+        - bearer: []
+      summary: "Update a trip (a currency change re-converts all its expenses)"
+      tags:
+        - "trip"
+    delete:
+      operationId: "TripController_remove"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripListItemDto"
+      security:
+        - bearer: []
+      summary: "Delete a trip with its expenses and receipt files"
+      tags:
+        - "trip"
   /api/document/all:
     get:
       operationId: "DocumentController_getAllDocuments"
@@ -1892,7 +2379,6 @@ paths:
   /api/blog/series:
     get:
       operationId: "BlogController_getSeries"
-      summary: "The user's journal series, optionally for one car"
       parameters:
         - name: "car_id"
           required: false
@@ -1908,10 +2394,11 @@ paths:
                 type: "array"
                 items:
                   $ref: "#/components/schemas/BlogSeriesDto"
-      tags:
-        - "blog"
       security:
         - bearer: []
+      summary: "The user's journal series, optionally for one car"
+      tags:
+        - "blog"
     post:
       operationId: "BlogController_createSeries"
       parameters: []
@@ -1928,10 +2415,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BlogSeriesDto"
-      tags:
-        - "blog"
       security:
         - bearer: []
+      tags:
+        - "blog"
   /api/blog/series/{id}:
     put:
       operationId: "BlogController_renameSeries"
@@ -1954,13 +2441,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BlogSeriesDto"
-      tags:
-        - "blog"
       security:
         - bearer: []
+      tags:
+        - "blog"
     delete:
       operationId: "BlogController_deleteSeries"
-      summary: "Delete a series; its entries are kept"
       parameters:
         - name: "id"
           required: true
@@ -1970,14 +2456,14 @@ paths:
       responses:
         200:
           description: ""
-      tags:
-        - "blog"
       security:
         - bearer: []
+      summary: "Delete a series; its entries are kept"
+      tags:
+        - "blog"
   /api/blog/ai/quota:
     get:
       operationId: "BlogController_getAiQuota"
-      summary: "Whole-post generations left today and this week"
       parameters: []
       responses:
         200:
@@ -1986,14 +2472,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/JournalQuotaDto"
-      tags:
-        - "blog"
       security:
         - bearer: []
+      summary: "Whole-post generations left today and this week"
+      tags:
+        - "blog"
   /api/blog/ai/assist:
     post:
       operationId: "BlogController_assist"
-      summary: "Proposes a corrected, laid out or generated version of a draft. Saves nothing."
       parameters: []
       requestBody:
         required: true
@@ -2008,10 +2494,11 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/JournalAssistResultDto"
-      tags:
-        - "blog"
       security:
         - bearer: []
+      summary: "Proposes a corrected, laid out or generated version of a draft. Saves nothing."
+      tags:
+        - "blog"
   /api/blog/images:
     post:
       operationId: "BlogController_uploadImage"
@@ -3693,6 +4180,189 @@ paths:
       summary: "Current user's AI usage against daily/monthly budgets"
       tags:
         - "ai-usage"
+  /api/trip/extract-receipt:
+    post:
+      operationId: "TripReceiptController_extractReceipt"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/TripReceiptExtractionRequestDto"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripReceiptExtractionResultDto"
+        400:
+          description: "No file, or invalid lang/currency_hint."
+        415:
+          description: "Unsupported file type."
+        429:
+          description: "AI quota exceeded."
+        503:
+          description: "AI extraction service is temporarily unavailable."
+      security:
+        - bearer: []
+      summary: "Extract expense data from one road-trip receipt/bill photo or PDF (suggestion only, does not save)"
+      tags:
+        - "trip"
+  /api/trip/{id}/story/generate:
+    post:
+      operationId: "TripStoryController_generate"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateTripStoryDto"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerateTripStoryResultDto"
+        400:
+          description: "TRIP_NOT_FINISHED, TRIP_STORY_NOT_ENOUGH_CONTENT, or photo_ids not from this trip."
+        429:
+          description: "JOURNAL_GENERATION_LIMIT / JOURNAL_GENERATION_RUNNING / AI budget."
+      security:
+        - bearer: []
+      summary: "AI draft of the trip story for the Jurnal (saves nothing)"
+      tags:
+        - "trip"
+  /api/trip/{id}/story/save:
+    post:
+      operationId: "TripStoryController_save"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveTripStoryDto"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SaveTripStoryResultDto"
+      security:
+        - bearer: []
+      summary: "Saves a (possibly edited) trip story as a draft Jurnal entry and links it to the trip"
+      tags:
+        - "trip"
+  /api/geo/reverse:
+    get:
+      operationId: "GeoController_reverse"
+      parameters:
+        - name: "lat"
+          required: true
+          in: "query"
+          schema:
+            minimum: -90
+            maximum: 90
+            example: 45.79
+            type: "number"
+        - name: "lng"
+          required: true
+          in: "query"
+          schema:
+            minimum: -180
+            maximum: 180
+            example: 24.15
+            type: "number"
+        - name: "precise"
+          required: false
+          in: "query"
+          description: "User dropped a pin: skip coordinate rounding and resolve down to street/POI level"
+          schema:
+            type: "boolean"
+        - name: "accept-language"
+          required: true
+          in: "header"
+          schema:
+            type: "string"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReverseGeocodeResponseDto"
+      security:
+        - bearer: []
+      summary: "Reverse-geocode a GPS position into a place name, country and local currency"
+      tags:
+        - "geo"
+  /api/geo/search:
+    get:
+      operationId: "GeoController_search"
+      parameters:
+        - name: "q"
+          required: true
+          in: "query"
+          schema:
+            minLength: 2
+            maxLength: 120
+            example: "Petrom Sibiu"
+            type: "string"
+        - name: "lat"
+          required: false
+          in: "query"
+          description: "Bias results near this latitude"
+          schema:
+            minimum: -90
+            maximum: 90
+            type: "number"
+        - name: "lng"
+          required: false
+          in: "query"
+          description: "Bias results near this longitude"
+          schema:
+            minimum: -180
+            maximum: 180
+            type: "number"
+        - name: "lang"
+          required: false
+          in: "query"
+          description: "Language tag; falls back to Accept-Language"
+          schema:
+            example: "en"
+            type: "string"
+        - name: "accept-language"
+          required: true
+          in: "header"
+          schema:
+            type: "string"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchPlacesResponseDto"
+      security:
+        - bearer: []
+      summary: "Search places (OpenStreetMap data via Photon) for search-as-you-type"
+      tags:
+        - "geo"
 info:
   title: "History Auto Utility API"
   description: "API documentation for History Auto Utility"
@@ -4173,6 +4843,65 @@ components:
           example: "Iarnă"
       required:
         - "name"
+    BatteryCapacityLookupRequestDto:
+      type: "object"
+      properties:
+        make:
+          type: "string"
+          example: "BMW"
+        model:
+          type: "string"
+          example: "i3"
+        year:
+          type: "number"
+          example: 2016
+        variant:
+          type: "string"
+          example: "94 Ah"
+      required:
+        - "make"
+        - "model"
+    BatteryCapacityOptionDto:
+      type: "object"
+      properties:
+        label:
+          type: "string"
+          example: "i3 (60 Ah)"
+        usable_kwh:
+          type: "number"
+          example: 18.8
+        gross_kwh:
+          type: "number"
+          example: 21.6
+          nullable: true
+        years:
+          type: "string"
+          example: "2013-2016"
+          nullable: true
+      required:
+        - "label"
+        - "usable_kwh"
+        - "gross_kwh"
+        - "years"
+    BatteryCapacityLookupResultDto:
+      type: "object"
+      properties:
+        options:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/BatteryCapacityOptionDto"
+        confident:
+          type: "boolean"
+          description: "True only when exactly one option plausibly matches make/model/year(/variant)"
+        sources:
+          description: "Source URLs from the search grounding, max 5"
+          type: "array"
+          items:
+            type: "string"
+      required:
+        - "options"
+        - "confident"
+        - "sources"
     DrivetrainType:
       type: "string"
       enum:
@@ -4216,6 +4945,11 @@ components:
             - "PLUGIN_HYBRID"
             - "ELECTRIC"
             - "LPG"
+        battery_capacity_kwh:
+          type: "number"
+          example: 18.8
+          nullable: true
+          description: "Usable (net) battery capacity in kWh (EV / plug-in hybrid)"
         transmission:
           type: "string"
           example: "MANUAL"
@@ -4362,6 +5096,11 @@ components:
             - "PLUGIN_HYBRID"
             - "ELECTRIC"
             - "LPG"
+        battery_capacity_kwh:
+          type: "number"
+          example: 18.8
+          nullable: true
+          description: "Usable (net) battery capacity in kWh"
         transmission:
           type: "string"
           example: "MANUAL"
@@ -4760,6 +5499,92 @@ components:
       required:
         - "category"
         - "confidence"
+    BmwChargingCommitRowDto:
+      type: "object"
+      properties:
+        service_date:
+          type: "string"
+          example: "2026-12-09T19:08:00.000Z"
+          description: "Plug-in time (ISO)"
+        mileage:
+          type: "number"
+          nullable: true
+          example: 129636
+        energy_kwh:
+          type: "number"
+          nullable: true
+          example: 16
+        cost:
+          type: "number"
+          nullable: true
+          example: 19
+          description: "null = stored as 0 with \"cost\" in missing_fields"
+        soc_start:
+          type: "number"
+          nullable: true
+          example: 0.14
+          description: "Battery level at plug-in (0..1)"
+        soc_end:
+          type: "number"
+          nullable: true
+          example: 1
+          description: "Battery level at unplug (0..1)"
+        currency:
+          type: "string"
+          example: "RON"
+        description:
+          type: "string"
+          example: "Strada Nucului"
+        notes:
+          type: "string"
+          nullable: true
+        estimated_fields:
+          type: "array"
+          items:
+            type: "string"
+            enum:
+              - "energy_kwh"
+              - "cost"
+        missing_fields:
+          type: "array"
+          items:
+            type: "string"
+            enum:
+              - "energy_kwh"
+              - "cost"
+      required:
+        - "service_date"
+        - "currency"
+        - "description"
+        - "estimated_fields"
+        - "missing_fields"
+    BmwChargingCommitDto:
+      type: "object"
+      properties:
+        car_id:
+          type: "number"
+          example: 123
+        is_company_expense:
+          type: "boolean"
+          example: false
+          description: "Mark every created record as a company expense (default false)"
+        rows:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/BmwChargingCommitRowDto"
+      required:
+        - "car_id"
+        - "rows"
+    BmwChargingCommitResultDto:
+      type: "object"
+      properties:
+        created:
+          type: "number"
+        skipped_duplicates:
+          type: "number"
+      required:
+        - "created"
+        - "skipped_duplicates"
     MaintenancePartDto:
       type: "object"
       properties:
@@ -4933,6 +5758,50 @@ components:
           example: "Auto Service Popescu"
           nullable: true
           description: "Free-text workshop name (personal records)"
+        estimated_fields:
+          example:
+            - "cost"
+          description: "Values estimated by the app on import (energy_kwh | cost)"
+          type: "array"
+          items:
+            type: "string"
+        missing_fields:
+          example:
+            - "energy_kwh"
+          description: "Values absent in the import source and left empty (energy_kwh | cost)"
+          type: "array"
+          items:
+            type: "string"
+        import_source:
+          type: "string"
+          nullable: true
+          example: "MYBMW"
+          description: "Set when the record was bulk-imported"
+        soc_start:
+          type: "number"
+          nullable: true
+          example: 0.14
+          description: "Battery level at plug-in (0..1), when known"
+        soc_end:
+          type: "number"
+          nullable: true
+          example: 1
+          description: "Battery level at unplug (0..1), when known"
+        battery_energy_kwh:
+          type: "number"
+          nullable: true
+          example: 16.2
+          description: "Computed: kWh that reached the battery (needs car battery capacity + both SoC, delta >= 0.2, non-estimated energy)"
+        charging_loss_kwh:
+          type: "number"
+          nullable: true
+          example: 2.8
+          description: "Computed: energy_kwh minus battery_energy_kwh; null when implausible (<0 or >50%)"
+        charging_loss_pct:
+          type: "number"
+          nullable: true
+          example: 15
+          description: "Computed: charging loss as % of energy_kwh"
       required:
         - "id"
         - "car_id"
@@ -5129,6 +5998,8 @@ components:
             - "document"
             - "inspection"
             - "journal"
+            - "trip_expense"
+            - "trip_moment"
         contextId:
           type: "number"
           example: 42
@@ -5281,6 +6152,753 @@ components:
         is_active:
           type: "boolean"
           description: "Deactivate instead of deleting, to keep past records linked to it intact."
+    TripCategorySummaryDto:
+      type: "object"
+      properties:
+        category:
+          type: "string"
+          enum:
+            - "FUEL"
+            - "ACCOMMODATION"
+            - "FOOD"
+            - "TOLLS"
+            - "PARKING"
+            - "ACTIVITIES"
+            - "SHOPPING"
+            - "OTHER"
+        total:
+          type: "number"
+          description: "In trip currency."
+        count:
+          type: "number"
+      required:
+        - "category"
+        - "total"
+        - "count"
+    TripDaySummaryDto:
+      type: "object"
+      properties:
+        date:
+          type: "string"
+          example: "2026-07-02"
+        total:
+          type: "number"
+          description: "In trip currency."
+      required:
+        - "date"
+        - "total"
+    TripSummaryDto:
+      type: "object"
+      properties:
+        total:
+          type: "number"
+          description: "Sum of amount_trip, in trip currency (unconverted expenses excluded)."
+        expense_count:
+          type: "number"
+        unconverted_count:
+          type: "number"
+          description: "Expenses without amount_trip (conversion unavailable)."
+        by_category:
+          description: "Descending by total."
+          type: "array"
+          items:
+            $ref: "#/components/schemas/TripCategorySummaryDto"
+        by_day:
+          description: "Ascending by date."
+          type: "array"
+          items:
+            $ref: "#/components/schemas/TripDaySummaryDto"
+        first_expense_at:
+          format: "date-time"
+          type: "string"
+          nullable: true
+        last_expense_at:
+          format: "date-time"
+          type: "string"
+          nullable: true
+        moment_count:
+          type: "number"
+      required:
+        - "total"
+        - "expense_count"
+        - "unconverted_count"
+        - "by_category"
+        - "by_day"
+        - "moment_count"
+    TripListItemDto:
+      type: "object"
+      properties:
+        id:
+          type: "number"
+        car_id:
+          type: "number"
+        user_id:
+          type: "number"
+        name:
+          type: "string"
+        destination:
+          type: "string"
+          nullable: true
+        start_date:
+          format: "date-time"
+          type: "string"
+        end_date:
+          format: "date-time"
+          type: "string"
+          nullable: true
+        currency:
+          type: "string"
+        budget:
+          type: "number"
+          nullable: true
+        start_mileage:
+          type: "number"
+          nullable: true
+        end_mileage:
+          type: "number"
+          nullable: true
+        notes:
+          type: "string"
+          nullable: true
+        finished_at:
+          format: "date-time"
+          type: "string"
+          nullable: true
+          description: "Set when the trip was finished; null = still open."
+        journal_entry_id:
+          type: "number"
+          nullable: true
+          description: "Jurnal entry written from this trip."
+        created_at:
+          format: "date-time"
+          type: "string"
+        updated_at:
+          format: "date-time"
+          type: "string"
+        summary:
+          $ref: "#/components/schemas/TripSummaryDto"
+      required:
+        - "id"
+        - "car_id"
+        - "user_id"
+        - "name"
+        - "start_date"
+        - "currency"
+        - "created_at"
+        - "updated_at"
+        - "summary"
+    CreateTripDto:
+      type: "object"
+      properties:
+        car_id:
+          type: "number"
+          example: 123
+        name:
+          type: "string"
+          example: "Vacanta Grecia 2026"
+        destination:
+          type: "string"
+          example: "Thessaloniki, Grecia"
+        start_date:
+          type: "string"
+          example: "2026-07-01"
+        end_date:
+          type: "string"
+          example: "2026-07-14"
+        currency:
+          type: "string"
+          example: "RON"
+          description: "Report currency of the trip (default RON)."
+        budget:
+          type: "number"
+          example: 5000
+          description: "Budget in the trip currency."
+        start_mileage:
+          type: "number"
+          example: 51000
+        end_mileage:
+          type: "number"
+          example: 53100
+        notes:
+          type: "string"
+      required:
+        - "car_id"
+        - "name"
+        - "start_date"
+    CreateTripExpenseDto:
+      type: "object"
+      properties:
+        category:
+          type: "string"
+          enum:
+            - "FUEL"
+            - "ACCOMMODATION"
+            - "FOOD"
+            - "TOLLS"
+            - "PARKING"
+            - "ACTIVITIES"
+            - "SHOPPING"
+            - "OTHER"
+          example: "FUEL"
+        spent_at:
+          type: "string"
+          example: "2026-07-02T10:30:00Z"
+        spent_time_known:
+          type: "boolean"
+          example: true
+          default: true
+          description: "false = the time of day is unknown; the client then sends spent_at as the local date at 12:00."
+        description:
+          type: "string"
+          example: "Motorina OMV"
+        amount:
+          type: "number"
+          example: 250.5
+          description: "Amount in `currency`."
+        currency:
+          type: "string"
+          example: "EUR"
+        fuel_liters:
+          type: "number"
+          example: 42.3
+        energy_kwh:
+          type: "number"
+          example: 32.5
+          nullable: true
+          description: "kWh delivered, for a charging session (FUEL category)."
+        mileage:
+          type: "number"
+          example: 51000
+          nullable: true
+          description: "Odometer at the refuel (FUEL category); feeds the car's Istoric fuel log."
+        location_name:
+          type: "string"
+          example: "Sofia"
+        country_code:
+          type: "string"
+          example: "BG"
+          description: "ISO-3166 alpha-2."
+        latitude:
+          type: "number"
+          example: 42.69
+        longitude:
+          type: "number"
+          example: 23.32
+        location_source:
+          type: "string"
+          enum:
+            - "gps"
+            - "receipt"
+            - "manual"
+            - "search"
+            - "map"
+        notes:
+          type: "string"
+      required:
+        - "category"
+        - "spent_at"
+        - "description"
+        - "amount"
+        - "currency"
+    TripExpenseDto:
+      type: "object"
+      properties:
+        id:
+          type: "number"
+        trip_id:
+          type: "number"
+        user_id:
+          type: "number"
+        category:
+          type: "string"
+          enum:
+            - "FUEL"
+            - "ACCOMMODATION"
+            - "FOOD"
+            - "TOLLS"
+            - "PARKING"
+            - "ACTIVITIES"
+            - "SHOPPING"
+            - "OTHER"
+        spent_at:
+          format: "date-time"
+          type: "string"
+        spent_time_known:
+          type: "boolean"
+          description: "false = only the date is known."
+        description:
+          type: "string"
+        amount:
+          type: "number"
+        currency:
+          type: "string"
+        amount_trip:
+          type: "number"
+          nullable: true
+        exchange_rate:
+          type: "number"
+          nullable: true
+        exchange_rate_date:
+          format: "date-time"
+          type: "string"
+          nullable: true
+        fuel_liters:
+          type: "number"
+          nullable: true
+        energy_kwh:
+          type: "number"
+          nullable: true
+        mileage:
+          type: "number"
+          nullable: true
+        maintenance_record_id:
+          type: "number"
+          nullable: true
+          description: "The Istoric refuel (ALIMENTARE record) this FUEL expense is linked to."
+        location_name:
+          type: "string"
+          nullable: true
+        country_code:
+          type: "string"
+          nullable: true
+        latitude:
+          type: "number"
+          nullable: true
+        longitude:
+          type: "number"
+          nullable: true
+        location_source:
+          type: "string"
+          nullable: true
+        notes:
+          type: "string"
+          nullable: true
+        created_at:
+          format: "date-time"
+          type: "string"
+        updated_at:
+          format: "date-time"
+          type: "string"
+      required:
+        - "id"
+        - "trip_id"
+        - "user_id"
+        - "category"
+        - "spent_at"
+        - "spent_time_known"
+        - "description"
+        - "amount"
+        - "currency"
+        - "created_at"
+        - "updated_at"
+    UpdateTripExpenseDto:
+      type: "object"
+      properties:
+        category:
+          type: "string"
+          enum:
+            - "FUEL"
+            - "ACCOMMODATION"
+            - "FOOD"
+            - "TOLLS"
+            - "PARKING"
+            - "ACTIVITIES"
+            - "SHOPPING"
+            - "OTHER"
+          example: "FUEL"
+        spent_at:
+          type: "string"
+          example: "2026-07-02T10:30:00Z"
+        spent_time_known:
+          type: "boolean"
+          example: true
+          default: true
+          description: "false = the time of day is unknown; the client then sends spent_at as the local date at 12:00."
+        description:
+          type: "string"
+          example: "Motorina OMV"
+        amount:
+          type: "number"
+          example: 250.5
+          description: "Amount in `currency`."
+        currency:
+          type: "string"
+          example: "EUR"
+        fuel_liters:
+          type: "number"
+          example: 42.3
+        energy_kwh:
+          type: "number"
+          example: 32.5
+          nullable: true
+          description: "kWh delivered, for a charging session (FUEL category)."
+        mileage:
+          type: "number"
+          example: 51000
+          nullable: true
+          description: "Odometer at the refuel (FUEL category); feeds the car's Istoric fuel log."
+        location_name:
+          type: "string"
+          example: "Sofia"
+        country_code:
+          type: "string"
+          example: "BG"
+          description: "ISO-3166 alpha-2."
+        latitude:
+          type: "number"
+          example: 42.69
+        longitude:
+          type: "number"
+          example: 23.32
+        location_source:
+          type: "string"
+          enum:
+            - "gps"
+            - "receipt"
+            - "manual"
+            - "search"
+            - "map"
+        notes:
+          type: "string"
+    CreateTripMomentDto:
+      type: "object"
+      properties:
+        happened_at:
+          type: "string"
+          example: "2026-07-02T18:30:00Z"
+        happened_time_known:
+          type: "boolean"
+          example: true
+          default: true
+          description: "false = the time of day is unknown; the client then sends happened_at as the local date at 12:00."
+        text:
+          type: "string"
+          example: "Apus de soare pe faleza."
+          nullable: true
+          description: "Optional: a memory can be just a photo (uploaded afterwards)."
+        expense_id:
+          type: "number"
+          example: 123
+          nullable: true
+          description: "Expense of the same trip this memory is about; null = standalone."
+        rating:
+          type: "number"
+          example: 4
+          nullable: true
+          description: "1..5 stars."
+        location_name:
+          type: "string"
+          example: "Thessaloniki"
+        country_code:
+          type: "string"
+          example: "GR"
+          description: "ISO-3166 alpha-2."
+        latitude:
+          type: "number"
+          example: 40.64
+        longitude:
+          type: "number"
+          example: 22.94
+        location_source:
+          type: "string"
+          enum:
+            - "gps"
+            - "receipt"
+            - "manual"
+            - "search"
+            - "map"
+      required:
+        - "happened_at"
+    TripMomentDto:
+      type: "object"
+      properties:
+        id:
+          type: "number"
+        trip_id:
+          type: "number"
+        user_id:
+          type: "number"
+        expense_id:
+          type: "number"
+          nullable: true
+          description: "Expense this memory is attached to; null = standalone."
+        happened_at:
+          format: "date-time"
+          type: "string"
+        happened_time_known:
+          type: "boolean"
+          description: "false = only the date is known."
+        text:
+          type: "string"
+          description: "May be an empty string when the memory is only a rating."
+        rating:
+          type: "number"
+          nullable: true
+          description: "1..5 stars."
+        location_name:
+          type: "string"
+          nullable: true
+        country_code:
+          type: "string"
+          nullable: true
+        latitude:
+          type: "number"
+          nullable: true
+        longitude:
+          type: "number"
+          nullable: true
+        location_source:
+          type: "string"
+          nullable: true
+        created_at:
+          format: "date-time"
+          type: "string"
+        updated_at:
+          format: "date-time"
+          type: "string"
+      required:
+        - "id"
+        - "trip_id"
+        - "user_id"
+        - "happened_at"
+        - "happened_time_known"
+        - "text"
+        - "created_at"
+        - "updated_at"
+    UpdateTripMomentDto:
+      type: "object"
+      properties:
+        happened_at:
+          type: "string"
+          example: "2026-07-02T18:30:00Z"
+        happened_time_known:
+          type: "boolean"
+          example: true
+          default: true
+          description: "false = the time of day is unknown; the client then sends happened_at as the local date at 12:00."
+        text:
+          type: "string"
+          example: "Apus de soare pe faleza."
+          nullable: true
+          description: "Optional: a memory can be just a photo (uploaded afterwards)."
+        expense_id:
+          type: "number"
+          example: 123
+          nullable: true
+          description: "Expense of the same trip this memory is about; null = standalone."
+        rating:
+          type: "number"
+          example: 4
+          nullable: true
+          description: "1..5 stars."
+        location_name:
+          type: "string"
+          example: "Thessaloniki"
+        country_code:
+          type: "string"
+          example: "GR"
+          description: "ISO-3166 alpha-2."
+        latitude:
+          type: "number"
+          example: 40.64
+        longitude:
+          type: "number"
+          example: 22.94
+        location_source:
+          type: "string"
+          enum:
+            - "gps"
+            - "receipt"
+            - "manual"
+            - "search"
+            - "map"
+    FinishTripDto:
+      type: "object"
+      properties:
+        end_date:
+          type: "string"
+          example: "2026-07-14"
+          description: "Default today; must be on/after start_date."
+        end_mileage:
+          type: "number"
+          example: 53100
+          description: "Must be >= start_mileage when that is set."
+    TripDetailDto:
+      type: "object"
+      properties:
+        id:
+          type: "number"
+        car_id:
+          type: "number"
+        user_id:
+          type: "number"
+        name:
+          type: "string"
+        destination:
+          type: "string"
+          nullable: true
+        start_date:
+          format: "date-time"
+          type: "string"
+        end_date:
+          format: "date-time"
+          type: "string"
+          nullable: true
+        currency:
+          type: "string"
+        budget:
+          type: "number"
+          nullable: true
+        start_mileage:
+          type: "number"
+          nullable: true
+        end_mileage:
+          type: "number"
+          nullable: true
+        notes:
+          type: "string"
+          nullable: true
+        finished_at:
+          format: "date-time"
+          type: "string"
+          nullable: true
+          description: "Set when the trip was finished; null = still open."
+        journal_entry_id:
+          type: "number"
+          nullable: true
+          description: "Jurnal entry written from this trip."
+        created_at:
+          format: "date-time"
+          type: "string"
+        updated_at:
+          format: "date-time"
+          type: "string"
+        summary:
+          $ref: "#/components/schemas/TripSummaryDto"
+        expenses:
+          description: "Descending by spent_at."
+          type: "array"
+          items:
+            $ref: "#/components/schemas/TripExpenseDto"
+        moments:
+          description: "Descending by happened_at."
+          type: "array"
+          items:
+            $ref: "#/components/schemas/TripMomentDto"
+      required:
+        - "id"
+        - "car_id"
+        - "user_id"
+        - "name"
+        - "start_date"
+        - "currency"
+        - "created_at"
+        - "updated_at"
+        - "summary"
+        - "expenses"
+        - "moments"
+    TripHighlightDto:
+      type: "object"
+      properties:
+        id:
+          type: "string"
+          example: "best_rated"
+          description: "Stable id (one per kind)."
+        key:
+          type: "string"
+          enum:
+            - "countries"
+            - "distance"
+            - "days"
+            - "nights"
+            - "best_rated"
+            - "worst_rated"
+            - "priciest"
+            - "top_category"
+            - "busiest_day"
+            - "moments"
+            - "over_budget"
+            - "under_budget"
+        params:
+          type: "object"
+          additionalProperties: true
+          description: "Values for the frontend to localize; shape depends on key."
+      required:
+        - "id"
+        - "key"
+        - "params"
+    TripPhotoDto:
+      type: "object"
+      properties:
+        id:
+          type: "number"
+          description: "UploadedFile id."
+        url:
+          type: "string"
+          description: "Signed read URL."
+        thumb_url:
+          type: "string"
+          description: "Signed URL of the 480 px thumbnail; the original URL until the thumbnail exists."
+        context_type:
+          type: "string"
+          enum:
+            - "trip_moment"
+        context_id:
+          type: "number"
+          description: "Moment id."
+        expense_id:
+          type: "number"
+          nullable: true
+          description: "Expense the moment is attached to."
+        taken_at:
+          format: "date-time"
+          type: "string"
+          description: "spent_at / happened_at of the parent."
+        caption:
+          type: "string"
+          nullable: true
+          description: "First 80 chars of the moment text."
+        location_name:
+          type: "string"
+          nullable: true
+      required:
+        - "id"
+        - "url"
+        - "thumb_url"
+        - "context_type"
+        - "context_id"
+        - "taken_at"
+    UpdateTripDto:
+      type: "object"
+      properties:
+        name:
+          type: "string"
+          example: "Vacanta Grecia 2026"
+        destination:
+          type: "string"
+          example: "Thessaloniki, Grecia"
+        start_date:
+          type: "string"
+          example: "2026-07-01"
+        end_date:
+          type: "string"
+          example: "2026-07-14"
+        currency:
+          type: "string"
+          example: "RON"
+          description: "Report currency of the trip (default RON)."
+        budget:
+          type: "number"
+          example: 5000
+          description: "Budget in the trip currency."
+        start_mileage:
+          type: "number"
+          example: 51000
+        end_mileage:
+          type: "number"
+          example: 53100
+        notes:
+          type: "string"
     DocumentDto:
       type: "object"
       properties:
@@ -6697,6 +8315,10 @@ components:
           example: "EUR"
           nullable: true
           description: "Default currency (ISO 4217). Null = automatic (detected from device location)."
+        trip_diary_enabled:
+          type: "boolean"
+          example: true
+          description: "Trip memories and the AI trip story. False hides that layer."
       required:
         - "language"
         - "theme"
@@ -6705,6 +8327,7 @@ components:
         - "expiry_reminder_days"
         - "maintenance_reminders_enabled"
         - "currency"
+        - "trip_diary_enabled"
     UpdateUserSettingsDto:
       type: "object"
       properties:
@@ -6755,6 +8378,9 @@ components:
           example: "EUR"
           nullable: true
           description: "ISO 4217 code. Null resets to automatic."
+        trip_diary_enabled:
+          type: "boolean"
+          example: true
     NavigationPrefsDto:
       type: "object"
       properties:
@@ -7865,3 +9491,317 @@ components:
           description: "Must equal the account's own email address (case-insensitive), to confirm an irreversible deletion."
       required:
         - "confirmation"
+    TripReceiptExtractionRequestDto:
+      type: "object"
+      properties:
+        file:
+          type: "string"
+          format: "binary"
+        lang:
+          type: "string"
+          enum:
+            - "ro"
+            - "en"
+            - "ru"
+          default: "ro"
+        currency_hint:
+          type: "string"
+          example: "EUR"
+          description: "Currency of the user's current location; only a tie-breaker hint."
+      required:
+        - "file"
+    TripReceiptExtractionResultDto:
+      type: "object"
+      properties:
+        detected:
+          type: "boolean"
+          description: "False when the file is not a readable receipt/bill."
+        category:
+          type: "string"
+          enum:
+            - "FUEL"
+            - "ACCOMMODATION"
+            - "FOOD"
+            - "TOLLS"
+            - "PARKING"
+            - "ACTIVITIES"
+            - "SHOPPING"
+            - "OTHER"
+          nullable: true
+        date:
+          type: "string"
+          nullable: true
+          example: "2026-08-14"
+          description: "YYYY-MM-DD"
+        time:
+          type: "string"
+          nullable: true
+          example: "19:45"
+          description: "HH:mm"
+        merchant_name:
+          type: "string"
+          nullable: true
+        description:
+          type: "string"
+          nullable: true
+          description: "Short human title in the requested language."
+        amount:
+          type: "number"
+          nullable: true
+          description: "Grand total paid (incl. VAT and tip if shown); always > 0 when set."
+        currency:
+          type: "string"
+          nullable: true
+          example: "EUR"
+          description: "ISO 4217; falls back to the country currency when not printed."
+        fuel_liters:
+          type: "number"
+          nullable: true
+        city:
+          type: "string"
+          nullable: true
+        country_code:
+          type: "string"
+          nullable: true
+          example: "IT"
+          description: "ISO 3166-1 alpha-2"
+        location_name:
+          type: "string"
+          nullable: true
+          example: "Rome, Italy"
+          description: "\"City, Country\" (or just the city)."
+        confidence:
+          type: "number"
+          description: "0..1"
+        warnings:
+          type: "array"
+          items:
+            type: "string"
+      required:
+        - "detected"
+        - "category"
+        - "date"
+        - "time"
+        - "merchant_name"
+        - "description"
+        - "amount"
+        - "currency"
+        - "fuel_liters"
+        - "city"
+        - "country_code"
+        - "location_name"
+        - "confidence"
+        - "warnings"
+    GenerateTripStoryDto:
+      type: "object"
+      properties:
+        tone:
+          type: "string"
+          enum:
+            - "funny"
+            - "warm"
+            - "short"
+        lang:
+          type: "string"
+          enum:
+            - "ro"
+            - "en"
+            - "ru"
+        photo_ids:
+          description: "UploadedFile ids from the trip photos list shown to the AI (max 12)"
+          type: "array"
+          items:
+            type: "number"
+        key_points:
+          description: "User-chosen key points (max 12, 1..200 chars each); each must appear in the story"
+          type: "array"
+          items:
+            type: "string"
+        leave_out:
+          type: "string"
+          description: "Things the story must leave out (max 500 chars); never mentioned in the story"
+      required:
+        - "tone"
+        - "lang"
+    StoryBlockDto:
+      type: "object"
+      properties:
+        type:
+          type: "string"
+          enum:
+            - "paragraph"
+            - "heading"
+            - "quote"
+            - "list"
+            - "photos"
+        text:
+          type: "string"
+        items:
+          type: "array"
+          items:
+            type: "string"
+        photo_ids:
+          description: "UploadedFile ids of trip photos"
+          type: "array"
+          items:
+            type: "number"
+      required:
+        - "type"
+    StoryTagDto:
+      type: "object"
+      properties:
+        label:
+          type: "string"
+        color:
+          type: "string"
+          example: "blue"
+      required:
+        - "label"
+        - "color"
+    GenerateTripStoryResultDto:
+      type: "object"
+      properties:
+        title:
+          type: "string"
+        blocks:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/StoryBlockDto"
+        tags:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/StoryTagDto"
+        quota:
+          $ref: "#/components/schemas/JournalQuotaDto"
+      required:
+        - "title"
+        - "blocks"
+        - "tags"
+        - "quota"
+    SaveTripStoryDto:
+      type: "object"
+      properties:
+        title:
+          type: "string"
+        blocks:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/StoryBlockDto"
+        tags:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/StoryTagDto"
+        cover_photo_id:
+          type: "number"
+          description: "UploadedFile id of a trip photo; defaults to the first photo used in the blocks"
+      required:
+        - "title"
+        - "blocks"
+    SaveTripStoryResultDto:
+      type: "object"
+      properties:
+        blog_entry_id:
+          type: "number"
+      required:
+        - "blog_entry_id"
+    ReverseGeocodeResponseDto:
+      type: "object"
+      properties:
+        location_name:
+          type: "string"
+          nullable: true
+          example: "Sibiu, Romania"
+          description: "City/town/village + country"
+        city:
+          type: "string"
+          nullable: true
+          example: "Sibiu"
+        region:
+          type: "string"
+          nullable: true
+          example: "Sibiu County"
+        country:
+          type: "string"
+          nullable: true
+          example: "Romania"
+        country_code:
+          type: "string"
+          nullable: true
+          example: "RO"
+          description: "ISO 3166-1 alpha-2, upper case"
+        currency:
+          type: "string"
+          nullable: true
+          example: "RON"
+          description: "ISO 4217 currency of the country"
+        name:
+          type: "string"
+          nullable: true
+          example: "Petrom"
+          description: "POI / street name at the point, if any"
+        label:
+          type: "string"
+          nullable: true
+          description: "Full human-readable address (Nominatim display_name)"
+      required:
+        - "location_name"
+        - "city"
+        - "region"
+        - "country"
+        - "country_code"
+        - "currency"
+        - "name"
+        - "label"
+    PlaceResultDto:
+      type: "object"
+      properties:
+        id:
+          type: "string"
+          example: "N123456"
+        name:
+          type: "string"
+        label:
+          type: "string"
+          description: "One-line description: name, street no, city, country"
+        kind:
+          type: "string"
+          nullable: true
+          example: "fuel"
+        lat:
+          type: "number"
+        lng:
+          type: "number"
+        city:
+          type: "string"
+          nullable: true
+        country:
+          type: "string"
+          nullable: true
+        country_code:
+          type: "string"
+          nullable: true
+          example: "RO"
+        currency:
+          type: "string"
+          nullable: true
+          example: "RON"
+      required:
+        - "id"
+        - "name"
+        - "label"
+        - "kind"
+        - "lat"
+        - "lng"
+        - "city"
+        - "country"
+        - "country_code"
+        - "currency"
+    SearchPlacesResponseDto:
+      type: "object"
+      properties:
+        results:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/PlaceResultDto"
+      required:
+        - "results"

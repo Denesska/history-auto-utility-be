@@ -1,5 +1,6 @@
 import { Scope } from '../../common/context/scope.decorator';
-import { BadRequestException, Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RequestWithUser } from '../auth/express-request.interface';
@@ -67,6 +68,26 @@ export class UploadController {
     @Query('download') download?: string,
   ): Promise<ReadUrlResponseDto> {
     return this.uploadService.getReadUrl(req.user.id, id, download === '1' || download === 'true');
+  }
+
+  @Get(':id/thumb')
+  @ApiOperation({
+    summary: 'Redirect to a thumbnail of an image file',
+    description: 'Generates the WebP thumbnail on first use, then 302s to a short-lived signed URL. w is 240, 480 (default) or 960.',
+  })
+  @ApiResponse({ status: 302, description: 'Redirect to the signed thumbnail URL.' })
+  @ApiResponse({ status: 413, description: 'Original image too large.' })
+  @ApiResponse({ status: 415, description: 'Not an image.' })
+  async getThumb(
+    @Req() req: RequestWithUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Res() res: Response,
+    @Query('w') w?: string,
+  ): Promise<void> {
+    const width = w === undefined ? 480 : Number(w);
+    const url = await this.uploadService.getThumbUrl(req.user.id, id, width);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.redirect(302, url);
   }
 
   @Get('context/:contextType/:contextId')

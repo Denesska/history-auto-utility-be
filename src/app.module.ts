@@ -39,6 +39,10 @@ import { FeatureEnforcementInterceptor, FeaturesModule } from './common/features
 import { LegalEnforcementInterceptor, LegalModule } from './modules/legal';
 import { AccountModule } from './modules/account/account.module';
 import { AiUsageModule } from './modules/ai-usage/ai-usage.module';
+import { TripModule } from './modules/trip/trip.module';
+import { TripReceiptModule } from './modules/trip-receipt/trip-receipt.module';
+import { TripStoryModule } from './modules/trip-story/trip-story.module';
+import { GeoModule } from './modules/geo/geo.module';
 
 @Module({
   imports: [
@@ -81,6 +85,10 @@ import { AiUsageModule } from './modules/ai-usage/ai-usage.module';
     LegalModule,
     AccountModule,
     AiUsageModule,
+    TripModule,
+    TripReceiptModule,
+    TripStoryModule,
+    GeoModule,
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: process.env.ENV_FILE ?? '.env',

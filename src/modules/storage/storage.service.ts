@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { S3Client, DeleteObjectCommand, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, DeleteObjectCommand, PutObjectCommand, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 /**
@@ -12,6 +12,12 @@ function buildAttachmentDisposition(fileName: string): string {
   const ascii = fileName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
+
+/** Thumbnail widths generated on demand / after upload; keys are `<original key>__w<w>.webp`. */
+export const THUMB_WIDTHS = [240, 480, 960] as const;
+export type ThumbWidth = (typeof THUMB_WIDTHS)[number];
+export const thumbKey = (fileKey: string, width: number): string => `${fileKey}__w${width}.webp`;
+const IMAGE_KEY_RE = /\.(jpe?g|png|webp|heic|heif)$/i;
 
 @Injectable()
 export class StorageService {
@@ -67,13 +73,50 @@ export class StorageService {
    * sale contract PDF is built server-side and must never make a round trip
    * through the browser, because it carries both parties' personal data.
    */
-  async putObject(key: string, body: Buffer, mimeType: string): Promise<void> {
+  async putObject(key: string, body: Buffer, mimeType: string, cacheControl?: string): Promise<void> {
     await this.client.send(
-      new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: mimeType }),
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: body,
+        ContentType: mimeType,
+        ...(cacheControl ? { CacheControl: cacheControl } : {}),
+      }),
     );
   }
 
+  /** Whether the object exists (HeadObject); other errors propagate. */
+  async objectExists(key: string): Promise<boolean> {
+    try {
+      await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      return true;
+    } catch (err) {
+      const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+      if (e.name === 'NotFound' || e.name === 'NoSuchKey' || e.$metadata?.httpStatusCode === 404) return false;
+      throw err;
+    }
+  }
+
+  /** Size in bytes of the object (HeadObject). */
+  async getObjectSize(key: string): Promise<number> {
+    const head = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+    return head.ContentLength ?? 0;
+  }
+
+  async getObjectBuffer(key: string): Promise<Buffer> {
+    const res = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+    return Buffer.from(await res.Body!.transformToByteArray());
+  }
+
+  /** Deletes the object and, for images, its generated thumbnails (best-effort). */
   async deleteObject(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+    if (IMAGE_KEY_RE.test(key)) {
+      await Promise.all(
+        THUMB_WIDTHS.map(w =>
+          this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: thumbKey(key, w) })).catch(() => undefined),
+        ),
+      );
+    }
   }
 }
