@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { currencyForCountry } from './country-currency';
 import { ReverseGeocodeResponseDto } from './dto/reverse-geocode-response.dto';
+import { ElevationResponseDto } from './dto/elevation.dto';
 import { PlaceResultDto, SearchPlacesResponseDto } from './dto/search-places.dto';
 
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/reverse';
@@ -10,6 +11,9 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 5000;
 /** Nominatim usage policy: max 1 request/second. */
 const MIN_INTERVAL_MS = 1000;
+const ELEVATION_URL = 'https://api.open-meteo.com/v1/elevation';
+const ELEVATION_TIMEOUT_MS = 4000;
+const ELEVATION_CACHE_MAX = 2000;
 const PHOTON_URL = 'https://photon.komoot.io/api/';
 /** Light global throttle for Photon (~3 req/s). */
 const PHOTON_MIN_INTERVAL_MS = 340;
@@ -37,6 +41,40 @@ export class GeoService {
     private readonly searchCache = new Map<string, { value: PlaceResultDto[]; expiresAt: number }>();
     private photonQueue: Promise<unknown> = Promise.resolve();
     private photonLastCallAt = 0;
+    /** Elevation cache keyed by coords rounded to 3 decimals (~100 m); re-inserted on hit so it behaves as an LRU. */
+    private readonly elevationCache = new Map<string, number>();
+
+    async elevation(lat: number, lng: number): Promise<ElevationResponseDto> {
+        const key = `${lat.toFixed(3)}|${lng.toFixed(3)}`;
+        const cached = this.elevationCache.get(key);
+        if (cached !== undefined) {
+            this.elevationCache.delete(key);
+            this.elevationCache.set(key, cached);
+            return { elevation_m: cached, source: 'dem' };
+        }
+        try {
+            const res = await fetch(`${ELEVATION_URL}?latitude=${lat.toFixed(5)}&longitude=${lng.toFixed(5)}`, {
+                headers: { 'User-Agent': USER_AGENT },
+                signal: AbortSignal.timeout(ELEVATION_TIMEOUT_MS),
+            });
+            if (!res.ok) {
+                this.logger.warn(`Elevation lookup failed: HTTP ${res.status}`);
+                return { elevation_m: null, source: 'dem' };
+            }
+            const data: any = await res.json();
+            const value = data?.elevation?.[0];
+            if (typeof value !== 'number' || !Number.isFinite(value)) return { elevation_m: null, source: 'dem' };
+            if (this.elevationCache.size >= ELEVATION_CACHE_MAX) {
+                const oldest = this.elevationCache.keys().next().value;
+                if (oldest !== undefined) this.elevationCache.delete(oldest);
+            }
+            this.elevationCache.set(key, value);
+            return { elevation_m: value, source: 'dem' };
+        } catch (err) {
+            this.logger.warn(`Elevation lookup error: ${(err as Error).message}`);
+            return { elevation_m: null, source: 'dem' };
+        }
+    }
 
     async search(q: string, lat?: number, lng?: number, langHeader?: string): Promise<SearchPlacesResponseDto> {
         const query = q.trim().replace(/\s+/g, ' ');

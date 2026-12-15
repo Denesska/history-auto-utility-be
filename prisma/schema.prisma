@@ -1421,8 +1421,12 @@ model TripMoment {
   country_code    String?
   latitude        Float?
   longitude       Float?
-  /// 'gps' | 'receipt' | 'manual'
+  /// 'gps' | 'receipt' | 'manual' | 'live' (saved from the Live screen)
   location_source String?
+  /// Metres above sea level at the moment (Live snapshot).
+  altitude_m      Float?
+  /// km/h at the moment (Live snapshot).
+  speed_kmh       Float?
   created_at      DateTime @default(now())
   updated_at      DateTime @updatedAt
 

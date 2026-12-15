@@ -591,6 +591,8 @@ export class TripService {
         latitude: dto.latitude ?? null,
         longitude: dto.longitude ?? null,
         location_source: dto.location_source ?? null,
+        altitude_m: dto.altitude_m ?? null,
+        speed_kmh: dto.speed_kmh ?? null,
       },
     });
     await this.extendTripDates(trip, created.happened_at);
@@ -616,6 +618,8 @@ export class TripService {
         latitude: dto.latitude,
         longitude: dto.longitude,
         location_source: dto.location_source,
+        altitude_m: dto.altitude_m,
+        speed_kmh: dto.speed_kmh,
       },
     });
     if (dto.happened_at) await this.extendTripDates(trip, updated.happened_at);

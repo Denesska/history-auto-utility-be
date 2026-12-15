@@ -5,6 +5,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { GeoService } from './geo.service';
 import { ReverseGeocodeQueryDto } from './dto/reverse-geocode-query.dto';
 import { SearchPlacesQueryDto, SearchPlacesResponseDto } from './dto/search-places.dto';
+import { ElevationResponseDto } from './dto/elevation.dto';
 import { ReverseGeocodeResponseDto } from './dto/reverse-geocode-response.dto';
 
 @ApiTags('geo')
@@ -33,5 +34,12 @@ export class GeoController {
         @Headers('accept-language') acceptLanguage?: string,
     ): Promise<SearchPlacesResponseDto> {
         return this.geoService.search(query.q, query.lat, query.lng, query.lang ?? acceptLanguage);
+    }
+
+    @Get('elevation')
+    @ApiOperation({ summary: 'Ground elevation (metres above sea level) at a position, from a digital elevation model' })
+    @ApiResponse({ status: 200, type: ElevationResponseDto })
+    elevation(@Query() query: ReverseGeocodeQueryDto): Promise<ElevationResponseDto> {
+        return this.geoService.elevation(query.lat, query.lng);
     }
 }
