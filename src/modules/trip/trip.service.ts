@@ -269,8 +269,9 @@ export class TripService {
         refuelRecord({ ...dto, currency, spent_at: spentAt, fuel_liters: dto.fuel_liters ?? null, energy_kwh: dto.energy_kwh ?? null, mileage: dto.mileage ?? null, notes: dto.notes ?? null }, trip.car_id),
         userId, { skipTripSync: true })
       : null;
+    let created: TripExpense;
     try {
-      return await this.prisma.tripExpense.create({
+      created = await this.prisma.tripExpense.create({
       data: {
         trip_id: tripId,
         user_id: userId,
@@ -298,6 +299,8 @@ export class TripService {
       if (record) await this.maintenance.deleteMaintenanceRecord(record.id, userId).catch(() => undefined);
       throw err;
     }
+    await this.extendTripDates(trip, spentAt);
+    return created;
   }
 
   async updateExpense(expenseId: number, dto: UpdateTripExpenseDto, userId: number): Promise<TripExpense> {
@@ -365,6 +368,7 @@ export class TripService {
     }
     // FUEL -> other category: the refuel no longer belongs in Istoric (the expense was unlinked first, so it survives).
     if (recordToDelete != null) await this.maintenance.deleteMaintenanceRecord(recordToDelete, userId);
+    if (dto.spent_at) await this.extendTripDates(trip, spentAt);
     return updated;
   }
 
@@ -383,11 +387,11 @@ export class TripService {
   // ------------------------------------------------------------------ moments
 
   async addMoment(tripId: number, dto: CreateTripMomentDto, userId: number): Promise<TripMoment> {
-    await this.findTripOrNotFound(tripId, userId);
+    const trip = await this.findTripOrNotFound(tripId, userId);
     const text = dto.text?.trim() ?? '';
     const rating = dto.rating ?? null;
     if (dto.expense_id != null) await this.assertExpenseInTrip(dto.expense_id, tripId);
-    return this.prisma.tripMoment.create({
+    const created = await this.prisma.tripMoment.create({
       data: {
         trip_id: tripId,
         user_id: userId,
@@ -403,15 +407,17 @@ export class TripService {
         location_source: dto.location_source ?? null,
       },
     });
+    await this.extendTripDates(trip, created.happened_at);
+    return created;
   }
 
   async updateMoment(momentId: number, dto: UpdateTripMomentDto, userId: number): Promise<TripMoment> {
     rejectNull(dto, ['happened_at', 'happened_time_known']);
-    const { moment } = await this.findMomentOrNotFound(momentId, userId);
+    const { moment, trip } = await this.findMomentOrNotFound(momentId, userId);
     const text = dto.text !== undefined ? dto.text?.trim() ?? '' : moment.text;
     const rating = dto.rating !== undefined ? dto.rating : moment.rating;
     if (dto.expense_id != null) await this.assertExpenseInTrip(dto.expense_id, moment.trip_id);
-    return this.prisma.tripMoment.update({
+    const updated = await this.prisma.tripMoment.update({
       where: { id: momentId },
       data: {
         happened_at: dto.happened_at ? new Date(dto.happened_at) : undefined,
@@ -426,6 +432,8 @@ export class TripService {
         location_source: dto.location_source,
       },
     });
+    if (dto.happened_at) await this.extendTripDates(trip, updated.happened_at);
+    return updated;
   }
 
   async deleteMoment(momentId: number, userId: number): Promise<TripMoment> {
@@ -538,6 +546,19 @@ export class TripService {
   }
 
   // ------------------------------------------------------------------ helpers
+
+  /**
+   * An UNFINISHED trip's dates are only a plan: an expense / memory dated outside start..end (calendar days, UTC like
+   * the date columns) stretches the range to that day. Finished trips keep their dates.
+   */
+  private async extendTripDates(trip: Trip, at: Date): Promise<void> {
+    if (trip.finished_at) return;
+    const day = startOfDayUtc(at);
+    const data: { start_date?: Date; end_date?: Date } = {};
+    if (trip.end_date && day > startOfDayUtc(trip.end_date)) data.end_date = new Date(day);
+    if (day < startOfDayUtc(trip.start_date)) data.start_date = new Date(day);
+    if (Object.keys(data).length) await this.prisma.trip.update({ where: { id: trip.id }, data });
+  }
 
   /** 400 TRIP_MOMENT_INVALID_EXPENSE unless the expense belongs to the trip. */
   private async assertExpenseInTrip(expenseId: number, tripId: number): Promise<void> {
