@@ -4514,6 +4514,44 @@ paths:
       summary: "Search places (OpenStreetMap data via Photon) for search-as-you-type"
       tags:
         - "geo"
+  /api/geo/elevation:
+    get:
+      operationId: "GeoController_elevation"
+      parameters:
+        - name: "lat"
+          required: true
+          in: "query"
+          schema:
+            minimum: -90
+            maximum: 90
+            example: 45.79
+            type: "number"
+        - name: "lng"
+          required: true
+          in: "query"
+          schema:
+            minimum: -180
+            maximum: 180
+            example: 24.15
+            type: "number"
+        - name: "precise"
+          required: false
+          in: "query"
+          description: "User dropped a pin: skip coordinate rounding and resolve down to street/POI level"
+          schema:
+            type: "boolean"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ElevationResponseDto"
+      security:
+        - bearer: []
+      summary: "Ground elevation (metres above sea level) at a position, from a digital elevation model"
+      tags:
+        - "geo"
 info:
   title: "History Auto Utility API"
   description: "API documentation for History Auto Utility"
@@ -6764,6 +6802,7 @@ components:
             - "manual"
             - "search"
             - "map"
+            - "live"
         notes:
           type: "string"
         vignette:
@@ -6985,6 +7024,7 @@ components:
             - "manual"
             - "search"
             - "map"
+            - "live"
         notes:
           type: "string"
         vignette:
@@ -7050,6 +7090,17 @@ components:
             - "manual"
             - "search"
             - "map"
+            - "live"
+        altitude_m:
+          type: "number"
+          example: 312.5
+          nullable: true
+          description: "Metres above sea level at the moment (Live snapshot)."
+        speed_kmh:
+          type: "number"
+          example: 87.3
+          nullable: true
+          description: "Speed in km/h at the moment (Live snapshot)."
       required:
         - "happened_at"
     TripMomentDto:
@@ -7093,6 +7144,14 @@ components:
         location_source:
           type: "string"
           nullable: true
+        altitude_m:
+          type: "number"
+          nullable: true
+          description: "Metres above sea level (Live snapshot)."
+        speed_kmh:
+          type: "number"
+          nullable: true
+          description: "km/h at the moment (Live snapshot)."
         created_at:
           format: "date-time"
           type: "string"
@@ -7155,6 +7214,17 @@ components:
             - "manual"
             - "search"
             - "map"
+            - "live"
+        altitude_m:
+          type: "number"
+          example: 312.5
+          nullable: true
+          description: "Metres above sea level at the moment (Live snapshot)."
+        speed_kmh:
+          type: "number"
+          example: 87.3
+          nullable: true
+          description: "Speed in km/h at the moment (Live snapshot)."
     FinishTripDto:
       type: "object"
       properties:
@@ -10264,3 +10334,17 @@ components:
             $ref: "#/components/schemas/PlaceResultDto"
       required:
         - "results"
+    ElevationResponseDto:
+      type: "object"
+      properties:
+        elevation_m:
+          type: "number"
+          nullable: true
+          description: "Metres above sea level (DEM, ~90 m grid); null when the lookup failed."
+        source:
+          type: "string"
+          enum:
+            - "dem"
+      required:
+        - "elevation_m"
+        - "source"

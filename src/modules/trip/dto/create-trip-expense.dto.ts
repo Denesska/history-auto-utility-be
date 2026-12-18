@@ -5,7 +5,7 @@ import { TripExpenseCategory } from '@prisma/client';
 import { VIGNETTE_DURATION_KEYS } from '../../document/vignette-country.config';
 import { DUPLICATE_RESOLUTIONS, DUPLICATE_RESOLUTION_DESCRIPTION, MergeIntoDto } from './duplicate.dto';
 
-export const LOCATION_SOURCES = ['gps', 'receipt', 'manual', 'search', 'map'] as const;
+export const LOCATION_SOURCES = ['gps', 'receipt', 'manual', 'search', 'map', 'live'] as const;
 
 /** The vignette a TOLLS expense bought; the backend keeps a ROV Document in step with it. */
 export class TripExpenseVignetteDto {
