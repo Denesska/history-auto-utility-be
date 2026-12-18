@@ -5,6 +5,7 @@ import { StorageService } from '../storage/storage.service';
 import { AttachmentCleanupService } from '../storage/attachment-cleanup.service';
 import { isLocalUpload, LocalUploadService } from '../storage/local-upload.service';
 import { FieldEncryptionService } from '../../common/crypto/field-encryption.service';
+import { applyAccountTripCleanup, planAccountTripCleanup } from './account-trip-cleanup';
 
 /** Masks everything but the last 6 characters, for push tokens in the export file. */
 function maskToken(token: string): string {
@@ -68,6 +69,10 @@ export class AccountService {
       activityDays,
       featureInterests,
       legalConsents,
+      trips,
+      tripExpenses,
+      tripMoments,
+      tripAccess,
     ] = await Promise.all([
       this.prisma.userSettings.findUnique({ where: { user_id: userId } }),
       // Personal cars only (organization_id null) — fleet cars belong to the organization.
@@ -117,6 +122,15 @@ export class AccountService {
       this.prisma.userActivityDay.findMany({ where: { user_id: userId } }),
       this.prisma.featureInterest.findMany({ where: { user_id: userId } }),
       this.prisma.userLegalConsent.findMany({ where: { user_id: userId } }),
+      // Trips: the ones this user created, plus every expense / memory they added (in any trip, theirs or
+      // shared), with places and GPS coordinates. Other participants' entries are theirs, not exported here.
+      this.prisma.trip.findMany({ where: { user_id: userId }, orderBy: { start_date: 'asc' } }),
+      this.prisma.tripExpense.findMany({ where: { user_id: userId }, orderBy: { spent_at: 'asc' } }),
+      this.prisma.tripMoment.findMany({ where: { user_id: userId }, orderBy: { happened_at: 'asc' } }),
+      this.prisma.tripUserAccess.findMany({
+        where: { user_id: userId },
+        include: { trip: { select: { id: true, name: true, start_date: true, end_date: true } } },
+      }),
     ]);
 
     // The user's own saved identity (used to pre-fill sale contracts) is their
@@ -132,7 +146,7 @@ export class AccountService {
       exportedAt: new Date().toISOString(),
       notes:
         'This file contains the structured data this account holds about you. File attachments ' +
-        '(car photos, document scans, uploaded files, blog images, contract PDFs) are listed here ' +
+        '(car photos, document scans, trip photos, uploaded files, blog images, contract PDFs) are listed here ' +
         'by name/key only, not as binary content — download them from inside the app if you need ' +
         'a copy before deleting your account.',
       profile,
@@ -166,6 +180,10 @@ export class AccountService {
       activityDays,
       featureInterests,
       legalConsents,
+      trips,
+      tripExpenses,
+      tripMoments,
+      sharedTripAccess: tripAccess,
     };
   }
 
@@ -242,6 +260,9 @@ export class AccountService {
     }
     for (const contract of saleContracts) if (contract.pdf_key) storageKeys.add(contract.pdf_key);
 
+    // Trips: what cascades with the personal cars, and what the user added anywhere else (see account-trip-cleanup.ts).
+    const tripPlan = await planAccountTripCleanup(this.prisma, userId, personalCars.map((car) => car.id));
+
     const [carsDeleted, suppliersDeleted, filesDeleted, contractsDeleted, blogDeleted] = await this.prisma.$transaction(
       async (tx) => {
         // Per-user overlay data on car records — deleted regardless of which car
@@ -255,6 +276,10 @@ export class AccountService {
         await tx.carUserAccess.deleteMany({ where: { user_id: userId } });
         // Access rows this user created on OTHER people's cars (invited_by_user_id)
         // are intentionally left alone below — that column isn't nullable.
+
+        // The user's expenses / memories in other people's trips, the trips they created on other people's
+        // cars and their own trip-share rows. Before the cars go, so trips on them are classified correctly.
+        await applyAccountTripCleanup(tx, userId, tripPlan);
 
         // Personal cars (organization_id null) and everything that cascades from
         // them in the schema: documents, maintenance records (+parts), photos,
@@ -323,6 +348,9 @@ export class AccountService {
 
     // Files other users (shared-car access) attached to the records that were just deleted.
     await this.attachments.removeFor(['car'], personalCars.map((car) => car.id));
+    // Trip photos / receipts: of every expense and memory that is gone, whoever uploaded them.
+    await this.attachments.removeFor(['trip_expense'], [...tripPlan.cascadedExpenseIds, ...tripPlan.foreignExpenseIds]);
+    await this.attachments.removeFor(['trip_moment'], [...tripPlan.cascadedMomentIds, ...tripPlan.foreignMomentIds]);
     await this.attachments.removeFor(['document'], personalCars.flatMap((car) => car.documents.map((d) => d.id)));
     await this.attachments.removeFor(
       ['maintenance', 'maintenance_invoice'],
