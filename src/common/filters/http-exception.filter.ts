@@ -1,5 +1,6 @@
 import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { logSafeUrl } from '../logging/log-safe-url';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -27,7 +28,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
                 ...(exceptionResponse?.organizations ? { organizations: exceptionResponse.organizations } : {}),
             });
         } else {
-            this.logger.error(`Unhandled exception on ${request.method} ${request.url}`, exception instanceof Error ? exception.stack : String(exception));
+            this.logger.error(`Unhandled exception on ${request.method} ${logSafeUrl(request.url)}`, exception instanceof Error ? exception.stack : String(exception));
             response.status(HttpStatus.INTERNAL_SERVER_ERROR).json({
                 statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
                 message: 'Internal server error',
