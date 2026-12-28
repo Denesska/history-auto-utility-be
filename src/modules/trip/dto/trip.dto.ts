@@ -114,6 +114,11 @@ export class TripListItemDto {
   @ApiProperty({ type: TripSummaryDto }) summary: TripSummaryDto;
 }
 
+export class TripOverviewItemDto extends TripListItemDto {
+  @ApiProperty({ description: 'The user\'s nickname of the trip\'s car, else make + model (no plate).' }) car_label: string;
+  @ApiProperty({ description: 'false = only the trip itself was shared, the user has no access to its car.' }) car_access: boolean;
+}
+
 export class TripDetailDto extends TripListItemDto {
   @ApiProperty({ type: [TripExpenseDto], description: 'Descending by spent_at.' }) expenses: TripExpenseDto[];
   @ApiProperty({ type: [TripMomentDto], description: 'Descending by happened_at.' }) moments: TripMomentDto[];

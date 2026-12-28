@@ -1,6 +1,7 @@
 import { Body, Controller, Param, ParseIntPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Scope } from '../../common/context/scope.decorator';
+import { Feature } from '../../common/features/feature.decorator';
 import { RequestWithUser } from '../auth/express-request.interface';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import {
@@ -12,6 +13,7 @@ import { TripStoryService } from './trip-story.service';
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Scope('personal')
+@Feature('trips')
 @Controller('trip')
 export class TripStoryController {
   constructor(private readonly service: TripStoryService) {}
