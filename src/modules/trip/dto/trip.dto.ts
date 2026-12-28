@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsDateString, IsInt, IsOptional, Min } from 'class-validator';
 import { TripExpenseCategory } from '@prisma/client';
 import { MergedWithDto } from './duplicate.dto';
@@ -139,6 +140,8 @@ export class FinishTripDto {
   @ApiPropertyOptional({ example: '2026-07-14', description: 'Default today; must be on/after start_date.' })
   readonly end_date?: string;
 
+  // App versions up to 0.6.4 send the typed text ("53100", or "" once cleared).
+  @Transform(({ value }) => (typeof value !== 'string' ? value : value.trim() === '' ? null : Number(value)))
   @IsOptional()
   @IsInt()
   @Min(0)
