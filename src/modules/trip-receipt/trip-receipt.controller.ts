@@ -3,6 +3,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { memoryStorage } from 'multer';
 import { Scope } from '../../common/context/scope.decorator';
+import { Feature } from '../../common/features/feature.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RequestWithUser } from '../auth/express-request.interface';
 import { TripReceiptExtractionRequestDto, TripReceiptExtractionResultDto } from './trip-receipt.dto';
@@ -12,6 +13,7 @@ import { TripReceiptService } from './trip-receipt.service';
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Scope('personal')
+@Feature('trips')
 @Controller('trip')
 export class TripReceiptController {
     constructor(private readonly tripReceiptService: TripReceiptService) {}

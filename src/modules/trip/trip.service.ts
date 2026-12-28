@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Trip, TripExpense, TripExpenseCategory, TripMoment } from '@prisma/client';
+import { CarStatus, Trip, TripExpense, TripExpenseCategory, TripMoment } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CarAccessService } from '../car-access/car-access.service';
 import { ExchangeRateService } from '../exchange-rate/exchange-rate.service';
@@ -21,7 +21,7 @@ import { CreateTripExpenseDto } from './dto/create-trip-expense.dto';
 import { UpdateTripExpenseDto } from './dto/update-trip-expense.dto';
 import { CreateTripMomentDto } from './dto/create-trip-moment.dto';
 import { UpdateTripMomentDto } from './dto/update-trip-moment.dto';
-import { FinishTripDto, TripHighlightDto, TripPhotoDto, TripSummaryDto } from './dto/trip.dto';
+import { FinishTripDto, TripHighlightDto, TripOverviewItemDto, TripPhotoDto, TripSummaryDto } from './dto/trip.dto';
 import { SharedTripDto } from './dto/trip-access.dto';
 
 export type TripWithSummary = Trip & { summary: TripSummaryDto };
@@ -107,6 +107,35 @@ export class TripService {
       include: { expenses: true, _count: { select: { moments: true } } },
     });
     return trips.map(({ expenses, _count, ...trip }) => ({ ...trip, summary: summarize(expenses, _count.moments) }));
+  }
+
+  /**
+   * Every trip the user can open in the personal context: trips of their own / personally shared cars (not SOLD,
+   * never organization cars) plus trips shared with them and accepted. One query, so a trip matching both is listed once.
+   */
+  async listAll(userId: number): Promise<TripOverviewItemDto[]> {
+    const carIds = await this.carAccess.getAccessibleCarIds(userId);
+    const trips = await this.prisma.trip.findMany({
+      where: {
+        OR: [
+          { car_id: { in: carIds }, car: { organization_id: null, status: { not: CarStatus.SOLD } } },
+          { shared_users: { some: { user_id: userId, accepted_at: { not: null } } } },
+        ],
+      },
+      orderBy: [{ start_date: 'desc' }, { id: 'desc' }],
+      include: {
+        expenses: true,
+        _count: { select: { moments: true } },
+        car: { select: { make: true, model: true, user_nicknames: { where: { user_id: userId }, select: { nickname: true } } } },
+      },
+    });
+    const accessible = new Set(carIds);
+    return trips.map(({ expenses, _count, car, ...trip }) => ({
+      ...trip,
+      summary: summarize(expenses, _count.moments),
+      car_label: car.user_nicknames[0]?.nickname || `${car.make} ${car.model}`.trim(),
+      car_access: accessible.has(trip.car_id),
+    }));
   }
 
   async createTrip(dto: CreateTripDto, userId: number): Promise<TripWithSummary> {

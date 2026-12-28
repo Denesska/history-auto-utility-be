@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiCookieAuth, ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Scope } from '../../common/context/scope.decorator';
+import { Feature } from '../../common/features/feature.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RequestWithUser } from '../auth/express-request.interface';
 import { TripAccessService } from './trip-access.service';
@@ -11,6 +12,7 @@ import { InviteTripUserDto, SharedTripDto, TripAccessDto } from './dto/trip-acce
  * Single-trip sharing. Registered BEFORE TripController in TripModule so `trip/shared` is not captured by `trip/:id`.
  */
 @Scope('personal')
+@Feature('trips')
 @Controller('trip')
 @ApiTags('trip-access')
 @UseGuards(JwtAuthGuard)

@@ -18,5 +18,6 @@ export const FEATURE_KEYS = [
   'journal',
   'reports',
   'driver_assignment',
+  'trips',
 ] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];

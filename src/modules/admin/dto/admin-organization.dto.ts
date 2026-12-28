@@ -16,6 +16,7 @@ export class AdminFeatureFlagsDto {
   @ApiProperty() journal: boolean;
   @ApiProperty() reports: boolean;
   @ApiProperty() driver_assignment: boolean;
+  @ApiProperty() trips: boolean;
 }
 
 /** One organization row for the app-owner "organizations & features" admin screen. */
@@ -49,4 +50,5 @@ export class UpdateOrganizationFeaturesDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() journal?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() reports?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() driver_assignment?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() trips?: boolean;
 }

@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Scope } from '../../common/context/scope.decorator';
+import { Feature } from '../../common/features/feature.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RequestWithUser } from '../auth/express-request.interface';
 import { TripService } from './trip.service';
@@ -10,15 +11,23 @@ import { CreateTripExpenseDto } from './dto/create-trip-expense.dto';
 import { UpdateTripExpenseDto } from './dto/update-trip-expense.dto';
 import { CreateTripMomentDto } from './dto/create-trip-moment.dto';
 import { UpdateTripMomentDto } from './dto/update-trip-moment.dto';
-import { FinishTripDto, TripDetailDto, TripExpenseDto, TripHighlightDto, TripListItemDto, TripMomentDto, TripPhotoDto } from './dto/trip.dto';
+import { FinishTripDto, TripDetailDto, TripExpenseDto, TripHighlightDto, TripListItemDto, TripMomentDto, TripOverviewItemDto, TripPhotoDto } from './dto/trip.dto';
 
 @ApiTags('trip')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Scope('personal')
+@Feature('trips')
 @Controller('trip')
 export class TripController {
   constructor(private readonly tripService: TripService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'All trips the user can open (own / shared cars except sold, plus accepted shared trips), newest start_date first' })
+  @ApiResponse({ status: 200, type: [TripOverviewItemDto] })
+  listAll(@Req() req: RequestWithUser) {
+    return this.tripService.listAll(req.user.id);
+  }
 
   @Get('car/:carId')
   @ApiOperation({ summary: 'Trips of a car (newest start_date first) with their expense summary' })
