@@ -67,10 +67,9 @@ export class TripStoryService {
         for (const [index, photo] of photos.entries()) {
           const buffer = await this.download(photo.url);
           const part = buffer ? await this.ai.photoPartFromBuffer(buffer) : null;
-          const meta = [photo.caption && `caption ${quote(photo.caption)}`, photo.location_name && `place ${quote(photo.location_name)}`, `time ${time(photo.taken_at)}`]
-            .filter(Boolean)
-            .join(', ');
-          parts.push({ text: `Photo ${index}${part ? '' : ' (not shown)'} — ${meta}` });
+          // The memory's line in the trip data carries its note, place, time and rating, so the photo only points at it.
+          const memory = ctx.moments.findIndex(m => m.id === photo.context_id) + 1;
+          parts.push({ text: `Photo ${index}${part ? '' : ' (not shown)'} — from Memory ${memory}` });
           if (part) parts.push(part);
         }
 
@@ -214,11 +213,11 @@ export class TripStoryService {
           )
         : ['- none']),
       '',
-      'Moments (chronological):',
+      'Memories (chronological):',
       ...(ctx.moments.length
-        ? ctx.moments.map(m =>
+        ? ctx.moments.map((m, i) =>
             [
-              `- ${when(m.happened_at, m.happened_time_known)}`,
+              `- Memory ${i + 1} | ${when(m.happened_at, m.happened_time_known)}`,
               m.location_name ? ` | place ${quote(m.location_name)}` : '',
               m.rating != null ? ` | rating ${m.rating}/5` : '',
               m.expense

@@ -63,6 +63,8 @@ export interface TripStoryContext {
     country_code: string | null;
   }>;
   moments: Array<{
+    /** Matches `context_id` of the memory's photos. */
+    id: number;
     happened_at: Date;
     happened_time_known: boolean;
     text: string;
@@ -716,6 +718,7 @@ export class TripService {
         country_code: e.country_code,
       })),
       moments: moments.map(m => ({
+        id: m.id,
         happened_at: m.happened_at,
         happened_time_known: m.happened_time_known,
         text: m.text,
