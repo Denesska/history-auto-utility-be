@@ -11,9 +11,10 @@ import { FeatureAccessService } from '../../common/features/feature-access.servi
 import {
   DEFAULT_REMINDER_DAYS,
   EMAIL_RETRY_DAYS,
-  EXPIRED_OFFSET,
   MS_PER_DAY,
   UserWithSettings,
+  daysUntil,
+  dueReminderOffset,
   reminderCarLabel,
   reminderLang,
   startOfDay,
@@ -138,6 +139,15 @@ export class DocumentRemindersService {
     const muteRows = await this.prisma.carReminderMute.findMany({ where: { car_id: { in: cars.map(c => c.id) } } });
     const mutes = new Map(muteRows.map(r => [carMuteMapKey(r.user_id, r.car_id), r]));
 
+    // What was already sent, per user+car+type+expiry: a missed reminder is made up only when nothing covers it.
+    const sentRows = await this.prisma.documentReminderSent.findMany({ where: { car_id: { in: cars.map(c => c.id) } } });
+    const sentKey = (userId: number, carId: number, docType: string, expiry: Date) => `${userId}:${carId}:${docType}:${expiry.getTime()}`;
+    const sentOffsets = new Map<string, number[]>();
+    for (const r of sentRows) {
+      const k = sentKey(r.user_id, r.car_id, r.doc_type, r.expiry_date);
+      sentOffsets.set(k, [...(sentOffsets.get(k) ?? []), r.days_before]);
+    }
+
     for (const car of cars) {
       const recipients = uniqueRecipients(car).filter(
         u => (options.onlyUserId == null || u.id === options.onlyUserId) && !isCarMuted(mutes.get(carMuteMapKey(u.id, car.id)), now),
@@ -145,7 +155,7 @@ export class DocumentRemindersService {
       for (const doc of this.currentDocuments(car.documents)) {
         summary.docsConsidered++;
         const expiresAt = doc.expiry_date as Date;
-        const daysLeft = Math.round((startOfDay(expiresAt).getTime() - today.getTime()) / MS_PER_DAY);
+        const daysLeft = daysUntil(expiresAt, today);
         if (daysLeft < -SNOOZE_END_MAX_DAYS_EXPIRED) continue;
         const docType = this.dedupType(doc);
 
@@ -166,8 +176,14 @@ export class DocumentRemindersService {
             }
             continue;
           }
-          if (daysLeft < EXPIRED_OFFSET) continue;
-          if (daysLeft !== EXPIRED_OFFSET && !reminderDays.includes(daysLeft)) continue;
+          const offset = dueReminderOffset({
+            daysLeft,
+            reminderDays,
+            sentOffsets: sentOffsets.get(sentKey(user.id, car.id, docType, expiresAt)) ?? [],
+            expiresAt,
+            pausedUntil: [snooze?.until, mutes.get(carMuteMapKey(user.id, car.id))?.until],
+          });
+          if (offset == null) continue;
 
           try {
             await this.handleReminder(
@@ -178,6 +194,7 @@ export class DocumentRemindersService {
               docType,
               expiresAt,
               daysLeft,
+              offset,
               doc.id,
             );
           } catch (error) {
@@ -216,6 +233,8 @@ export class DocumentRemindersService {
     docType: string,
     expiresAt: Date,
     daysLeft: number,
+    /** The chosen offset this counts as; above `daysLeft` when a missed one is made up. */
+    offset: number,
     docId: number,
   ): Promise<void> {
     const existing = await this.prisma.documentReminderSent.findUnique({
@@ -225,7 +244,7 @@ export class DocumentRemindersService {
           car_id: car.id,
           doc_type: docType,
           expiry_date: expiresAt,
-          days_before: daysLeft,
+          days_before: offset,
         },
       },
     });
@@ -273,7 +292,7 @@ export class DocumentRemindersService {
           car_id: car.id,
           doc_type: docType,
           expiry_date: expiresAt,
-          days_before: daysLeft,
+          days_before: offset,
           email_sent: false,
         },
       });
@@ -373,6 +392,8 @@ export class DocumentRemindersService {
     for (const row of rows) {
       if (isCarMuted(mutes?.get(carMuteMapKey(row.user_id, row.car_id)), now)) continue;
       if ((latestExpiry.get(`${row.car_id}:${row.doc_type}`) ?? -Infinity) > startOfDay(row.expiry_date).getTime()) continue;
+      // Counted again: the offset is not the number of days left on a later retry or for a made-up reminder.
+      const daysLeft = daysUntil(row.expiry_date, startOfDay(now));
       const carLabel = reminderCarLabel(row.car, nicknames.get(`${row.car_id}:${row.user_id}`));
       summary.candidates.push({
         userId: row.user_id,
@@ -381,7 +402,7 @@ export class DocumentRemindersService {
         carLabel,
         docType: row.doc_type,
         expiresAt: row.expiry_date,
-        daysLeft: row.days_before,
+        daysLeft,
         action: 'retry-email',
       });
       if (summary.dryRun) {
@@ -389,7 +410,7 @@ export class DocumentRemindersService {
         continue;
       }
       try {
-        await this.sendEmail(summary, row.id, row.user, carLabel, row.doc_type, row.expiry_date, row.days_before);
+        await this.sendEmail(summary, row.id, row.user, carLabel, row.doc_type, row.expiry_date, daysLeft);
       } catch (error) {
         summary.failures++;
         this.logger.error(`Email retry failed for reminder row ${row.id}: ${(error as Error).message}`);

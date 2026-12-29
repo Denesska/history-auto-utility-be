@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { DEFAULT_REMINDER_DAYS } from '../../common/reminders/reminder.util';
 import { CarAccessService } from '../car-access/car-access.service';
 import { SessionContext } from '../../common/context/session-context';
 import { UpdateUserSettingsDto } from './dto/update-user-settings.dto';
@@ -12,7 +13,7 @@ const DEFAULT_SETTINGS = {
     theme: 'auto',
     view_mode: 'cards',
     expiry_reminders_enabled: true,
-    expiry_reminder_days: [7, 3, 1, 0],
+    expiry_reminder_days: DEFAULT_REMINDER_DAYS,
     maintenance_reminders_enabled: true,
     currency: null as string | null,
     trip_diary_enabled: true,
@@ -60,10 +61,12 @@ export class UserSettingsService {
     }
 
     async updateSettings(userId: number, dto: UpdateUserSettingsDto): Promise<UserSettingsDto> {
+        // Tells a deliberate choice from an untouched default, so a later change of the default can skip the former.
+        const chosen = dto.expiry_reminder_days !== undefined ? { reminder_days_set_at: new Date() } : {};
         const settings = await this.prisma.userSettings.upsert({
             where: { user_id: userId },
-            create: { user_id: userId, ...DEFAULT_SETTINGS, ...dto },
-            update: { ...dto },
+            create: { user_id: userId, ...DEFAULT_SETTINGS, ...dto, ...chosen },
+            update: { ...dto, ...chosen },
         });
         return {
             language: settings.language,

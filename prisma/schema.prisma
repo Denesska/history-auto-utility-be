@@ -802,7 +802,9 @@ model UserSettings {
   theme                         String   @default("auto")
   view_mode                     String   @default("cards")
   expiry_reminders_enabled      Boolean  @default(true)
-  expiry_reminder_days          Int[]    @default([7, 3, 1, 0])
+  expiry_reminder_days          Int[]    @default([30, 14, 7, 3, 1, 0])
+  /// When the user last picked the days themselves; null = never, still on the default.
+  reminder_days_set_at          DateTime?
   maintenance_reminders_enabled Boolean  @default(true)
   navigation_prefs              Json?
   currency                      String?  @db.VarChar(3)
