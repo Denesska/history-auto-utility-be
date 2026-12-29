@@ -61,10 +61,12 @@ export class UserSettingsService {
     }
 
     async updateSettings(userId: number, dto: UpdateUserSettingsDto): Promise<UserSettingsDto> {
+        // Tells a deliberate choice from an untouched default, so a later change of the default can skip the former.
+        const chosen = dto.expiry_reminder_days !== undefined ? { reminder_days_set_at: new Date() } : {};
         const settings = await this.prisma.userSettings.upsert({
             where: { user_id: userId },
-            create: { user_id: userId, ...DEFAULT_SETTINGS, ...dto },
-            update: { ...dto },
+            create: { user_id: userId, ...DEFAULT_SETTINGS, ...dto, ...chosen },
+            update: { ...dto, ...chosen },
         });
         return {
             language: settings.language,
