@@ -19,13 +19,17 @@ const reply = (...responses: object[]) => ({ responses });
 
 describe('PushService — sending through one or two Firebase projects', () => {
   const deleteMany = jest.fn();
-  let storedTokens: { token: string; platform: 'WEB' | 'ANDROID' }[];
+  let storedTokens: { token: string; platform: 'WEB' | 'ANDROID' | 'IOS' }[];
 
   const notification = { id: 1, type: 'CAR_SHARED', data: { lang: 'en' } } as unknown as NotificationDto;
 
   function createService(env: Record<string, string>): PushService {
     const prisma = {
-      pushToken: { findMany: jest.fn(async () => storedTokens), deleteMany },
+      pushToken: {
+        findMany: jest.fn(async ({ where }) => storedTokens.filter(t => !where.platform || t.platform === where.platform)),
+        deleteMany,
+      },
+      userSettings: { findUnique: jest.fn(async () => ({ language: 'en' })) },
     } as unknown as PrismaService;
     const config = { get: (key: string) => env[key] } as unknown as ConfigService;
     return new PushService(prisma, config);
@@ -89,6 +93,44 @@ describe('PushService — sending through one or two Firebase projects', () => {
       expect(web.data.title).toBeDefined();
       expect(android.tokens).toEqual(['a']);
       expect(android.notification.title).toBeDefined();
+    });
+  });
+
+  describe('iOS', () => {
+    beforeEach(() => {
+      storedTokens = [
+        { token: 'a', platform: 'ANDROID' },
+        { token: 'i', platform: 'IOS' },
+      ];
+      mockSend.primary.mockResolvedValue(reply(ok));
+    });
+
+    it('gets the same content as android, plus a sound', async () => {
+      await primaryOnly().sendToUser(1, notification);
+
+      const [android, ios] = mockSend.primary.mock.calls.map(([message]) => message);
+      expect(ios).toEqual({ ...android, tokens: ['i'], apns: { payload: { aps: { sound: 'default' } } } });
+      expect(android.apns).toBeUndefined();
+    });
+
+    it('is never retried through the legacy project, and keeps its token when Firebase has no APNs key', async () => {
+      storedTokens = [{ token: 'i', platform: 'IOS' }];
+      mockSend.primary.mockResolvedValue(reply(fail('third-party-auth-error')));
+
+      await dual().sendToUser(1, notification);
+
+      expect(mockSend.legacy).not.toHaveBeenCalled();
+      expect(deleteMany).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['IOS', 'i', 'App Store'],
+      ['ANDROID', 'a', 'Google Play'],
+    ] as const)('update reminder for %s goes only there and names its store', async (platform, token, store) => {
+      await expect(primaryOnly().sendAppUpdate(1, platform)).resolves.toBe('sent');
+
+      expect(sentTo('primary')).toEqual([[token]]);
+      expect(mockSend.primary.mock.calls[0][0].notification.body).toContain(store);
     });
   });
 

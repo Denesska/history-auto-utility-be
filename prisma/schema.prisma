@@ -388,6 +388,7 @@ model PushToken {
 
 enum PushPlatform {
   ANDROID
+  IOS
   WEB
 }
 

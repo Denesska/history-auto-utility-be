@@ -41,7 +41,7 @@ function setup(rows: Row[], releases = [release]) {
       findMany: jest.fn(async ({ where }) =>
         rows
           .filter(r => where.user_id === undefined || r.user_id === where.user_id)
-          .map(r => ({ ...r, user: { first_name: 'A', last_name: 'B', email: 'x@example.test', push_tokens: [{ id: 1 }] } })),
+          .map(r => ({ ...r, user: { first_name: 'A', last_name: 'B', email: 'x@example.test', push_tokens: [{ platform: 'ANDROID' }] } })),
       ),
       updateMany: jest.fn(async ({ where, data }) => {
         const row = rows.find(r => r.user_id === where.user_id && r.platform === where.platform)!;
@@ -110,6 +110,17 @@ describe('AppUpdatesService', () => {
       ]);
     });
 
+    it('says whether the user has a push token for the outdated platform', async () => {
+      const { service } = setup(
+        [installation(1, '0.6.4'), installation(2, '0.6.4', { platform: 'ios' })],
+        [release, { ...release, platform: 'ios' }],
+      );
+
+      const list = await service.outdated();
+
+      expect(list.map(r => [r.platform, r.hasPush])).toEqual([['android', true], ['ios', false]]);
+    });
+
     it('is empty while no release is configured', async () => {
       const { service } = setup([installation(1, '0.1.0')], []);
       await expect(service.outdated()).resolves.toEqual([]);
@@ -123,8 +134,18 @@ describe('AppUpdatesService', () => {
       await expect(service.remind({ all: true })).resolves.toEqual({ reminded: 2, pushed: 2, skippedRecent: 0 });
       await expect(service.remind({ all: true })).resolves.toEqual({ reminded: 0, pushed: 0, skippedRecent: 2 });
 
-      expect(push.sendAppUpdate.mock.calls).toEqual([[2], [3]]);
+      expect(push.sendAppUpdate.mock.calls).toEqual([[2, 'ANDROID'], [3, 'ANDROID']]);
       expect(rows[0].remind_requested_at).toBeNull();
+    });
+
+    it('pushes to each outdated platform of a user, counting the user once', async () => {
+      const { service, push } = setup(
+        [installation(2, '0.6.4'), installation(2, '0.6.4', { platform: 'ios' })],
+        [release, { ...release, platform: 'ios' }],
+      );
+
+      await expect(service.remind({ userId: 2 })).resolves.toEqual({ reminded: 1, pushed: 1, skippedRecent: 0 });
+      expect(push.sendAppUpdate.mock.calls).toEqual([[2, 'ANDROID'], [2, 'IOS']]);
     });
 
     it('sends nothing to a single up-to-date user', async () => {
