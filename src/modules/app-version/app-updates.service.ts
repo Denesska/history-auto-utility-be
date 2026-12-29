@@ -15,6 +15,8 @@ import {
 /** Minimum time between two reminders to the same user. */
 export const REMIND_COOLDOWN_MS = 6 * 60 * 60 * 1000;
 
+const PUSH_PLATFORM = { android: 'ANDROID', ios: 'IOS' } as const satisfies Record<NativePlatform, string>;
+
 @Injectable()
 export class AppUpdatesService {
   private readonly logger = new Logger('AppVersionCheck');
@@ -99,7 +101,7 @@ export class AppUpdatesService {
             first_name: true,
             last_name: true,
             email: true,
-            push_tokens: { where: { platform: 'ANDROID' }, select: { id: true }, take: 1 },
+            push_tokens: { select: { platform: true } },
           },
         },
       },
@@ -122,7 +124,7 @@ export class AppUpdatesService {
           build: row.app_build,
           lastSeenAt: row.last_seen_at.toISOString(),
           required: status === 'required',
-          hasPush: row.platform === 'android' && row.user.push_tokens.length > 0,
+          hasPush: row.user.push_tokens.some(t => t.platform === PUSH_PLATFORM[row.platform as NativePlatform]),
           remindedAt: row.remind_requested_at?.toISOString() ?? null,
           canRemindAt: canRemindAt > now ? new Date(canRemindAt).toISOString() : null,
         },
@@ -158,13 +160,15 @@ export class AppUpdatesService {
 
     for (const [userId, platforms] of claimedByUser) {
       result.reminded++;
-      // Push tokens exist only for Android (and web, which is never outdated).
-      if (!platforms.includes('android')) continue;
-      try {
-        if ((await this.push.sendAppUpdate(userId)) === 'sent') result.pushed++;
-      } catch (err) {
-        this.logger.warn(`update reminder push failed for user=${userId}: ${(err as Error)?.message}`);
+      let pushed = false;
+      for (const platform of platforms) {
+        try {
+          if ((await this.push.sendAppUpdate(userId, PUSH_PLATFORM[platform])) === 'sent') pushed = true;
+        } catch (err) {
+          this.logger.warn(`update reminder push failed for user=${userId}: ${(err as Error)?.message}`);
+        }
       }
+      if (pushed) result.pushed++;
     }
     result.skippedRecent = [...skipped].filter(id => !claimedByUser.has(id)).length;
     this.logger.log(

@@ -24,6 +24,9 @@ const OTHER_PROJECT_ERRORS = new Set([
 type SendResult = { success: boolean; error?: { code?: string } };
 type PushContent = Omit<MulticastMessage, 'tokens'>;
 
+/** The app shows these itself, so they carry a `notification`; both hold FCM tokens. */
+const NATIVE_PUSH_PLATFORMS = [PushPlatform.ANDROID, PushPlatform.IOS] as const;
+
 @Injectable()
 export class PushService {
   private readonly logger = new Logger(PushService.name);
@@ -74,7 +77,6 @@ export class PushService {
     };
 
     const webTokens = tokens.filter(t => t.platform === PushPlatform.WEB);
-    const androidTokens = tokens.filter(t => t.platform === PushPlatform.ANDROID);
 
     const staleTokens: string[] = [];
 
@@ -87,9 +89,11 @@ export class PushService {
       staleTokens.push(...(await this.sendToTokens(`notification ${notification.id}`, 'WEB', webTokens, content)));
     }
 
-    if (androidTokens.length > 0) {
-      const content = { notification: { title, body }, data };
-      staleTokens.push(...(await this.sendToTokens(`notification ${notification.id}`, 'ANDROID', androidTokens, content)));
+    for (const platform of NATIVE_PUSH_PLATFORMS) {
+      const nativeTokens = tokens.filter(t => t.platform === platform);
+      if (nativeTokens.length === 0) continue;
+      const content = this.nativeContent(platform, { title, body }, data);
+      staleTokens.push(...(await this.sendToTokens(`notification ${notification.id}`, platform, nativeTokens, content)));
     }
 
     if (staleTokens.length > 0) {
@@ -98,29 +102,34 @@ export class PushService {
   }
 
   /**
-   * "Please update the app" push to the user's Android devices. Data type `APP_UPDATE` makes builds that
+   * "Please update the app" push to the user's devices of one platform. Data type `APP_UPDATE` makes builds that
    * know it open the update screen on tap; older builds just open the app, so the text names the store.
    * No in-app notification row is created.
    */
-  async sendAppUpdate(userId: number): Promise<'sent' | 'no-token' | 'disabled' | 'failed'> {
+  async sendAppUpdate(userId: number, platform: 'ANDROID' | 'IOS'): Promise<'sent' | 'no-token' | 'disabled' | 'failed'> {
     if (!this.app) return 'disabled';
-    const tokens = await this.prisma.pushToken.findMany({ where: { user_id: userId, platform: PushPlatform.ANDROID } });
+    const tokens = await this.prisma.pushToken.findMany({ where: { user_id: userId, platform } });
     if (tokens.length === 0) return 'no-token';
 
     const settings = await this.prisma.userSettings.findUnique({ where: { user_id: userId }, select: { language: true } });
-    const content = {
-      notification: { ...APP_UPDATE_PUSH[resolveMailLang(settings?.language)] },
-      data: { type: 'APP_UPDATE', payload: '{}' },
-    };
+    const { title, body } = APP_UPDATE_PUSH[resolveMailLang(settings?.language)];
+    const text = { title, body: body.replace('{store}', platform === 'IOS' ? 'App Store' : 'Google Play') };
+    const content = this.nativeContent(platform, text, { type: 'APP_UPDATE', payload: '{}' });
     let delivered = 0;
-    const stale = await this.sendToTokens(`app update reminder (user=${userId})`, PushPlatform.ANDROID, tokens, content, n => (delivered += n));
+    const stale = await this.sendToTokens(`app update reminder (user=${userId})`, platform, tokens, content, n => (delivered += n));
     if (stale.length > 0) await this.prisma.pushToken.deleteMany({ where: { token: { in: stale } } });
     return delivered > 0 ? 'sent' : 'failed';
   }
 
+  private nativeContent(platform: PushPlatform, notification: { title: string; body: string }, data: Record<string, string>): PushContent {
+    // iOS stays silent unless a sound is named; Android uses its notification channel's.
+    return { notification, data, ...(platform === PushPlatform.IOS ? { apns: { payload: { aps: { sound: 'default' } } } } : {}) };
+  }
+
   /**
    * Sends through the primary project, then retries through the legacy one (if configured) only the
-   * tokens that belong to another project. Returns the tokens to delete: those reported invalid by
+   * tokens that belong to another project. iOS was never in the legacy project, so its tokens are not retried and
+   * the log keeps the real error (`third-party-auth-error` = no APNs key in Firebase). Returns the tokens to delete: those reported invalid by
    * the last project that tried them. A project mismatch alone never marks a token as stale.
    */
   private async sendToTokens(
@@ -133,7 +142,7 @@ export class PushService {
     const primary = await this.multicast(this.app!, tokens, content);
 
     const retryIndexes = new Set(
-      this.legacyApp
+      this.legacyApp && platform !== PushPlatform.IOS
         ? primary.flatMap((r, i) => (!r.success && OTHER_PROJECT_ERRORS.has(r.error?.code ?? '') ? [i] : []))
         : [],
     );
@@ -206,9 +215,9 @@ type PushText = { title: string; body: string };
 type Localized = Record<MailLang, PushText>;
 
 const APP_UPDATE_PUSH: Localized = {
-  en: { title: 'Update HAU', body: 'A new version is available. Update the app from Google Play so everything works correctly.' },
-  ro: { title: 'Actualizează HAU', body: 'A apărut o versiune nouă. Actualizează aplicația din Google Play ca totul să funcționeze corect.' },
-  ru: { title: 'Обновите HAU', body: 'Вышла новая версия. Обновите приложение в Google Play, чтобы всё работало правильно.' },
+  en: { title: 'Update HAU', body: 'A new version is available. Update the app from {store} so everything works correctly.' },
+  ro: { title: 'Actualizează HAU', body: 'A apărut o versiune nouă. Actualizează aplicația din {store} ca totul să funcționeze corect.' },
+  ru: { title: 'Обновите HAU', body: 'Вышла новая версия. Обновите приложение в {store}, чтобы всё работало правильно.' },
 };
 
 const FALLBACK_PUSH: Localized = {
