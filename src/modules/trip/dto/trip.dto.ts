@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsDateString, IsInt, IsOptional, Min } from 'class-validator';
 import { TripExpenseCategory } from '@prisma/client';
 import { MergedWithDto } from './duplicate.dto';
@@ -60,6 +61,7 @@ export class TripExpenseDto {
   @ApiProperty() created_at: Date;
   @ApiProperty() updated_at: Date;
   @ApiPropertyOptional({ type: MergedWithDto, description: 'Only on create: this expense was merged into one another user already logged (no new expense was created).' }) merged_with?: MergedWithDto;
+  @ApiPropertyOptional({ nullable: true, description: 'UUID sent by the app on create.' }) client_id: string | null;
 }
 
 export class TripMomentDto {
@@ -80,6 +82,7 @@ export class TripMomentDto {
   @ApiPropertyOptional({ nullable: true, description: 'km/h at the moment (Live snapshot).' }) speed_kmh: number | null;
   @ApiProperty() created_at: Date;
   @ApiProperty() updated_at: Date;
+  @ApiPropertyOptional({ nullable: true, description: 'UUID sent by the app on create.' }) client_id: string | null;
 }
 
 export class TripPhotoDto {
@@ -114,6 +117,11 @@ export class TripListItemDto {
   @ApiProperty({ type: TripSummaryDto }) summary: TripSummaryDto;
 }
 
+export class TripOverviewItemDto extends TripListItemDto {
+  @ApiProperty({ description: 'The user\'s nickname of the trip\'s car, else make + model (no plate).' }) car_label: string;
+  @ApiProperty({ description: 'false = only the trip itself was shared, the user has no access to its car.' }) car_access: boolean;
+}
+
 export class TripDetailDto extends TripListItemDto {
   @ApiProperty({ type: [TripExpenseDto], description: 'Descending by spent_at.' }) expenses: TripExpenseDto[];
   @ApiProperty({ type: [TripMomentDto], description: 'Descending by happened_at.' }) moments: TripMomentDto[];
@@ -134,6 +142,8 @@ export class FinishTripDto {
   @ApiPropertyOptional({ example: '2026-07-14', description: 'Default today; must be on/after start_date.' })
   readonly end_date?: string;
 
+  // App versions up to 0.6.4 send the typed text ("53100", or "" once cleared).
+  @Transform(({ value }) => (typeof value !== 'string' ? value : value.trim() === '' ? null : Number(value)))
   @IsOptional()
   @IsInt()
   @Min(0)

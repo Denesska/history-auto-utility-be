@@ -10,6 +10,6 @@ import { PushService } from './push.service';
   imports: [PrismaModule, AuthModule],
   controllers: [NotificationsController],
   providers: [NotificationsService, NotificationsGateway, PushService],
-  exports: [NotificationsService],
+  exports: [NotificationsService, PushService],
 })
 export class NotificationsModule {}

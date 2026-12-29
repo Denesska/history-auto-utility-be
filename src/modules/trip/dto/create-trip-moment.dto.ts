@@ -1,4 +1,4 @@
-import { IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { LOCATION_SOURCES } from './create-trip-expense.dto';
@@ -77,4 +77,10 @@ export class CreateTripMomentDto {
   @Max(400)
   @ApiPropertyOptional({ example: 87.3, nullable: true, description: 'Speed in km/h at the moment (Live snapshot).' })
   readonly speed_kmh?: number | null;
+
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.toLowerCase() : value))
+  @IsUUID()
+  @ApiPropertyOptional({ format: 'uuid', description: 'Chosen by the app; repeating a create with the same value returns the existing memory. Not accepted on update.' })
+  readonly client_id?: string;
 }

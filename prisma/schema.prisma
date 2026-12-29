@@ -22,6 +22,7 @@ model User {
   // Throttled — written by ActivityService's periodic flush, not on every request.
   last_active_at                DateTime?
   activity_days                 UserActivityDay[]
+  app_installations             AppInstallation[]
   cars                          Car[]
   trips                         Trip[]
   trip_accesses                 TripUserAccess[]          @relation("TripAccessUser")
@@ -387,6 +388,7 @@ model PushToken {
 
 enum PushPlatform {
   ANDROID
+  IOS
   WEB
 }
 
@@ -802,7 +804,9 @@ model UserSettings {
   theme                         String   @default("auto")
   view_mode                     String   @default("cards")
   expiry_reminders_enabled      Boolean  @default(true)
-  expiry_reminder_days          Int[]    @default([7, 3, 1, 0])
+  expiry_reminder_days          Int[]    @default([30, 14, 7, 3, 1, 0])
+  /// When the user last picked the days themselves; null = never, still on the default.
+  reminder_days_set_at          DateTime?
   maintenance_reminders_enabled Boolean  @default(true)
   navigation_prefs              Json?
   currency                      String?  @db.VarChar(3)
@@ -1395,8 +1399,28 @@ model TripExpense {
   created_at         DateTime            @default(now())
   updated_at         DateTime            @updatedAt
   moments            TripMoment[]
+  /// UUID chosen by the app, so a repeated create (lost response) returns this row instead of a second one.
+  client_id          String?             @db.VarChar(36)
+  client_merges      TripExpenseClientMerge[]
 
+  @@unique([user_id, client_id])
   @@index([trip_id, spent_at])
+}
+
+/// A create request (by its client_id) that was merged into an existing expense, which may be somebody else's.
+model TripExpenseClientMerge {
+  /// Who sent the merged request.
+  user_id      Int
+  client_id    String      @db.VarChar(36)
+  expense_id   Int
+  expense      TripExpense @relation(fields: [expense_id], references: [id], onDelete: Cascade)
+  /// `merged_with` of the original response.
+  by_user_name String
+  source       String
+  created_at   DateTime    @default(now())
+
+  @@id([user_id, client_id])
+  @@index([expense_id])
 }
 
 /// A moment of the trip (a note, optionally with photos) — raw material for the AI-written Jurnal story.
@@ -1427,9 +1451,41 @@ model TripMoment {
   altitude_m      Float?
   /// km/h at the moment (Live snapshot).
   speed_kmh       Float?
+  /// UUID chosen by the app, so a repeated create (lost response) returns this row instead of a second one.
+  client_id       String?  @db.VarChar(36)
   created_at      DateTime @default(now())
   updated_at      DateTime @updatedAt
 
+  @@unique([user_id, client_id])
   @@index([trip_id, happened_at])
   @@index([expense_id])
+}
+
+/// Newest published native app per platform, set from the admin page once the store really offers it.
+model AppRelease {
+  platform       String   @id // 'android' | 'ios'
+  latest_version String
+  latest_build   Int?
+  /// Anything older than this is blocked behind the "update required" screen. Null = nothing is blocked.
+  min_version    String?
+  min_build      Int?
+  updated_at     DateTime @default(now()) @updatedAt
+
+  @@map("app_releases")
+}
+
+/// The native app version each user last used, per platform (from the client headers and update checks).
+model AppInstallation {
+  user_id             Int
+  platform            String // 'android' | 'ios'
+  app_version         String
+  app_build           Int?
+  last_seen_at        DateTime  @default(now())
+  /// Last "remind again" by an admin: makes the client ignore a postponed update screen.
+  remind_requested_at DateTime?
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, platform])
+  @@map("app_installations")
 }

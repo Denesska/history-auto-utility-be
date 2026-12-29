@@ -286,6 +286,12 @@ export class AuthController {
     // a full new login (see ACCOUNT-CONTEXT.md).
     const ctx = await this.authService.revalidateBusinessContext(user.google_id, refreshedCtx);
     const newAccessToken = this.authService.generateAccessToken(user, ctx);
+    try {
+      await this.authService.rotateRefreshTokenIfStale(user.google_id, refreshToken, ctx);
+    } catch (e) {
+      // The current refresh token still works; don't fail the refresh over it.
+      this.logger.warn(`refresh: could not extend the session for user=${user.email}: ${e?.message}`);
+    }
     res.cookie('access_token', newAccessToken, this.cookieConfig);
     res.status(200).json({ accessToken: newAccessToken });
   }

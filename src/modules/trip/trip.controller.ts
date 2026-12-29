@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Scope } from '../../common/context/scope.decorator';
+import { Feature } from '../../common/features/feature.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RequestWithUser } from '../auth/express-request.interface';
 import { TripService } from './trip.service';
@@ -10,15 +11,23 @@ import { CreateTripExpenseDto } from './dto/create-trip-expense.dto';
 import { UpdateTripExpenseDto } from './dto/update-trip-expense.dto';
 import { CreateTripMomentDto } from './dto/create-trip-moment.dto';
 import { UpdateTripMomentDto } from './dto/update-trip-moment.dto';
-import { FinishTripDto, TripDetailDto, TripExpenseDto, TripHighlightDto, TripListItemDto, TripMomentDto, TripPhotoDto } from './dto/trip.dto';
+import { FinishTripDto, TripDetailDto, TripExpenseDto, TripHighlightDto, TripListItemDto, TripMomentDto, TripOverviewItemDto, TripPhotoDto } from './dto/trip.dto';
 
 @ApiTags('trip')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Scope('personal')
+@Feature('trips')
 @Controller('trip')
 export class TripController {
   constructor(private readonly tripService: TripService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'All trips the user can open (own / shared cars except sold, plus accepted shared trips), newest start_date first' })
+  @ApiResponse({ status: 200, type: [TripOverviewItemDto] })
+  listAll(@Req() req: RequestWithUser) {
+    return this.tripService.listAll(req.user.id);
+  }
 
   @Get('car/:carId')
   @ApiOperation({ summary: 'Trips of a car (newest start_date first) with their expense summary' })
@@ -38,6 +47,7 @@ export class TripController {
   @ApiOperation({ summary: 'Add an expense to a trip (converted to the trip currency on spent_at)' })
   @ApiResponse({ status: 201, type: TripExpenseDto, description: 'Created, or (merged_with set) merged into an entry another user already logged.' })
   @ApiResponse({ status: 409, description: 'code POSSIBLE_DUPLICATE: body { code, same_user, message, candidate: { kind, id, by_user_name, date, amount, currency, category_or_type, description, location_name } }. Resend with duplicate_resolution merge (+ merge_into) or separate; same_user=true only allows separate.' })
+  @ApiResponse({ status: 409, description: 'code CLIENT_ID_CONFLICT: this client_id already created an entry on another trip.' })
   addExpense(@Req() req: RequestWithUser, @Param('id', ParseIntPipe) id: number, @Body() dto: CreateTripExpenseDto) {
     return this.tripService.addExpense(id, dto, req.user.id);
   }
@@ -59,6 +69,7 @@ export class TripController {
   @Post(':id/moment')
   @ApiOperation({ summary: 'Add a moment (a note, optionally with photos) to a trip' })
   @ApiResponse({ status: 201, type: TripMomentDto })
+  @ApiResponse({ status: 409, description: 'code CLIENT_ID_CONFLICT: this client_id already created an entry on another trip.' })
   addMoment(@Req() req: RequestWithUser, @Param('id', ParseIntPipe) id: number, @Body() dto: CreateTripMomentDto) {
     return this.tripService.addMoment(id, dto, req.user.id);
   }

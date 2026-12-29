@@ -1,5 +1,5 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Trip, TripExpense, TripExpenseCategory, TripMoment } from '@prisma/client';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { CarStatus, Prisma, Trip, TripExpense, TripExpenseCategory, TripMoment } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CarAccessService } from '../car-access/car-access.service';
 import { ExchangeRateService } from '../exchange-rate/exchange-rate.service';
@@ -21,7 +21,7 @@ import { CreateTripExpenseDto } from './dto/create-trip-expense.dto';
 import { UpdateTripExpenseDto } from './dto/update-trip-expense.dto';
 import { CreateTripMomentDto } from './dto/create-trip-moment.dto';
 import { UpdateTripMomentDto } from './dto/update-trip-moment.dto';
-import { FinishTripDto, TripHighlightDto, TripPhotoDto, TripSummaryDto } from './dto/trip.dto';
+import { FinishTripDto, TripHighlightDto, TripOverviewItemDto, TripPhotoDto, TripSummaryDto } from './dto/trip.dto';
 import { SharedTripDto } from './dto/trip-access.dto';
 
 export type TripWithSummary = Trip & { summary: TripSummaryDto };
@@ -63,6 +63,8 @@ export interface TripStoryContext {
     country_code: string | null;
   }>;
   moments: Array<{
+    /** Matches `context_id` of the memory's photos. */
+    id: number;
     happened_at: Date;
     happened_time_known: boolean;
     text: string;
@@ -107,6 +109,35 @@ export class TripService {
       include: { expenses: true, _count: { select: { moments: true } } },
     });
     return trips.map(({ expenses, _count, ...trip }) => ({ ...trip, summary: summarize(expenses, _count.moments) }));
+  }
+
+  /**
+   * Every trip the user can open in the personal context: trips of their own / personally shared cars (not SOLD,
+   * never organization cars) plus trips shared with them and accepted. One query, so a trip matching both is listed once.
+   */
+  async listAll(userId: number): Promise<TripOverviewItemDto[]> {
+    const carIds = await this.carAccess.getAccessibleCarIds(userId);
+    const trips = await this.prisma.trip.findMany({
+      where: {
+        OR: [
+          { car_id: { in: carIds }, car: { organization_id: null, status: { not: CarStatus.SOLD } } },
+          { shared_users: { some: { user_id: userId, accepted_at: { not: null } } } },
+        ],
+      },
+      orderBy: [{ start_date: 'desc' }, { id: 'desc' }],
+      include: {
+        expenses: true,
+        _count: { select: { moments: true } },
+        car: { select: { make: true, model: true, user_nicknames: { where: { user_id: userId }, select: { nickname: true } } } },
+      },
+    });
+    const accessible = new Set(carIds);
+    return trips.map(({ expenses, _count, car, ...trip }) => ({
+      ...trip,
+      summary: summarize(expenses, _count.moments),
+      car_label: car.user_nicknames[0]?.nickname || `${car.make} ${car.model}`.trim(),
+      car_access: accessible.has(trip.car_id),
+    }));
   }
 
   async createTrip(dto: CreateTripDto, userId: number): Promise<TripWithSummary> {
@@ -335,9 +366,24 @@ export class TripService {
       if (!carAccess) throw noCarAccess();
       this.vignettes.validate(dto.vignette);
     }
+    // A repeated send returns what the first one made, before duplicate detection sees it.
+    return this.createOnce(dto.client_id, () => this.findSentExpense(dto.client_id!, tripId, userId),
+      () => this.createOrMergeExpense(trip, dto, spentAt, currency, carAccess, userId));
+  }
+
+  private async createOrMergeExpense(
+    trip: Trip, dto: CreateTripExpenseDto, spentAt: Date, currency: string, carAccess: boolean, userId: number,
+  ): Promise<TripExpenseView & { merged_with?: MergedWith }> {
     if (dto.duplicate_resolution !== 'separate') {
       const merged = await this.mergeIfDuplicate(trip, dto, spentAt, currency, carAccess, userId);
-      if (merged) return merged;
+      if (merged) {
+        if (dto.client_id) {
+          await this.prisma.tripExpenseClientMerge.create({
+            data: { user_id: userId, client_id: dto.client_id, expense_id: merged.id, ...merged.merged_with },
+          });
+        }
+        return merged;
+      }
     }
     // A FUEL expense is the same refuel as an Istoric ALIMENTARE record: create that first, then link it.
     const record = dto.category === 'FUEL' && carAccess
@@ -351,8 +397,9 @@ export class TripService {
     try {
       created = await this.prisma.tripExpense.create({
       data: {
-        trip_id: tripId,
+        trip_id: trip.id,
         user_id: userId,
+        client_id: dto.client_id ?? null,
         category: dto.category,
         spent_at: spentAt,
         spent_time_known: dto.spent_time_known ?? true,
@@ -420,6 +467,7 @@ export class TripService {
       data: {
         trip_id: trip.id,
         user_id: userId,
+        client_id: dto.client_id ?? null,
         category: dto.category,
         spent_at: record.service_date,
         spent_time_known: hasTimeOfDay(record.service_date),
@@ -576,27 +624,30 @@ export class TripService {
     const trip = await this.findTripOrNotFound(tripId, userId);
     const text = dto.text?.trim() ?? '';
     const rating = dto.rating ?? null;
-    if (dto.expense_id != null) await this.assertExpenseInTrip(dto.expense_id, tripId);
-    const created = await this.prisma.tripMoment.create({
-      data: {
-        trip_id: tripId,
-        user_id: userId,
-        expense_id: dto.expense_id ?? null,
-        happened_at: new Date(dto.happened_at),
-        happened_time_known: dto.happened_time_known ?? true,
-        text,
-        rating,
-        location_name: dto.location_name?.trim() || null,
-        country_code: dto.country_code ?? null,
-        latitude: dto.latitude ?? null,
-        longitude: dto.longitude ?? null,
-        location_source: dto.location_source ?? null,
-        altitude_m: dto.altitude_m ?? null,
-        speed_kmh: dto.speed_kmh ?? null,
-      },
+    return this.createOnce(dto.client_id, () => this.findSentMoment(dto.client_id!, tripId, userId), async () => {
+      if (dto.expense_id != null) await this.assertExpenseInTrip(dto.expense_id, tripId);
+      const created = await this.prisma.tripMoment.create({
+        data: {
+          trip_id: tripId,
+          user_id: userId,
+          client_id: dto.client_id ?? null,
+          expense_id: dto.expense_id ?? null,
+          happened_at: new Date(dto.happened_at),
+          happened_time_known: dto.happened_time_known ?? true,
+          text,
+          rating,
+          location_name: dto.location_name?.trim() || null,
+          country_code: dto.country_code ?? null,
+          latitude: dto.latitude ?? null,
+          longitude: dto.longitude ?? null,
+          location_source: dto.location_source ?? null,
+          altitude_m: dto.altitude_m ?? null,
+          speed_kmh: dto.speed_kmh ?? null,
+        },
+      });
+      await this.extendTripDates(trip, created.happened_at);
+      return created;
     });
-    await this.extendTripDates(trip, created.happened_at);
-    return created;
   }
 
   async updateMoment(momentId: number, dto: UpdateTripMomentDto, userId: number): Promise<TripMoment> {
@@ -630,6 +681,42 @@ export class TripService {
     await this.findMomentOrNotFound(momentId, userId);
     const moment = await this.prisma.tripMoment.delete({ where: { id: momentId } });
     await this.attachments.removeFor(['trip_moment'], [momentId]);
+    return moment;
+  }
+
+  // ------------------------------------------------------------------ repeated sends
+
+  /**
+   * Idempotent create for requests carrying a `client_id`: the existing row if the first send got through, also when
+   * two sends race and this one hits the unique constraint (`create` must undo its own side effects before throwing).
+   */
+  private async createOnce<T>(clientId: string | undefined, find: () => Promise<T | null>, create: () => Promise<T>): Promise<T> {
+    if (!clientId) return create();
+    const sent = await find();
+    if (sent) return sent;
+    try {
+      return await create();
+    } catch (err) {
+      const raced = err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002' ? await find() : null;
+      if (raced) return raced;
+      throw err;
+    }
+  }
+
+  /** What this user's earlier send with `clientId` produced, shaped like the original response. */
+  private async findSentExpense(clientId: string, tripId: number, userId: number): Promise<(TripExpenseView & { merged_with?: MergedWith }) | null> {
+    const key = { user_id_client_id: { user_id: userId, client_id: clientId } };
+    const merge = await this.prisma.tripExpenseClientMerge.findUnique({ where: key, include: { expense: true } });
+    const expense = merge?.expense ?? await this.prisma.tripExpense.findUnique({ where: key });
+    if (!expense) return null;
+    assertSentToTrip(expense.trip_id, tripId);
+    const [view] = await this.vignettes.attach([expense]);
+    return merge ? { ...view, merged_with: { by_user_name: merge.by_user_name, source: merge.source as MergedWith['source'] } } : view;
+  }
+
+  private async findSentMoment(clientId: string, tripId: number, userId: number): Promise<TripMoment | null> {
+    const moment = await this.prisma.tripMoment.findUnique({ where: { user_id_client_id: { user_id: userId, client_id: clientId } } });
+    if (moment) assertSentToTrip(moment.trip_id, tripId);
     return moment;
   }
 
@@ -687,6 +774,7 @@ export class TripService {
         country_code: e.country_code,
       })),
       moments: moments.map(m => ({
+        id: m.id,
         happened_at: m.happened_at,
         happened_time_known: m.happened_time_known,
         text: m.text,
@@ -794,6 +882,12 @@ export class TripService {
    */
   private convert(amount: number, from: string, to: string, at: Date): Promise<TripConversion> {
     return this.fuelSync.convert(amount, from, to, at);
+  }
+}
+
+function assertSentToTrip(actualTripId: number, tripId: number): void {
+  if (actualTripId !== tripId) {
+    throw new ConflictException({ code: 'CLIENT_ID_CONFLICT', message: 'This client_id was already used on another trip' });
   }
 }
 

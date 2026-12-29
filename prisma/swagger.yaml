@@ -1733,6 +1733,45 @@ paths:
       summary: "Remove a shared user or cancel a pending invite (trip creator or car owner only)"
       tags:
         - "trip-access"
+  /api/trip:
+    get:
+      operationId: "TripController_listAll"
+      parameters: []
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: "array"
+                items:
+                  $ref: "#/components/schemas/TripOverviewItemDto"
+      security:
+        - bearer: []
+      summary: "All trips the user can open (own / shared cars except sold, plus accepted shared trips), newest start_date first"
+      tags:
+        - "trip"
+    post:
+      operationId: "TripController_create"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTripDto"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TripListItemDto"
+      security:
+        - bearer: []
+      summary: "Create a trip"
+      tags:
+        - "trip"
   /api/trip/car/{carId}:
     get:
       operationId: "TripController_list"
@@ -1754,28 +1793,6 @@ paths:
       security:
         - bearer: []
       summary: "Trips of a car (newest start_date first) with their expense summary"
-      tags:
-        - "trip"
-  /api/trip:
-    post:
-      operationId: "TripController_create"
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateTripDto"
-      responses:
-        201:
-          description: ""
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TripListItemDto"
-      security:
-        - bearer: []
-      summary: "Create a trip"
       tags:
         - "trip"
   /api/trip/{id}/expense:
@@ -1801,7 +1818,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/TripExpenseDto"
         409:
-          description: "code POSSIBLE_DUPLICATE: body { code, same_user, message, candidate: { kind, id, by_user_name, date, amount, currency, category_or_type, description, location_name } }. Resend with duplicate_resolution merge (+ merge_into) or separate; same_user=true only allows separate."
+          description: "code CLIENT_ID_CONFLICT: this client_id already created an entry on another trip.\n\ncode POSSIBLE_DUPLICATE: body { code, same_user, message, candidate: { kind, id, by_user_name, date, amount, currency, category_or_type, description, location_name } }. Resend with duplicate_resolution merge (+ merge_into) or separate; same_user=true only allows separate."
       security:
         - bearer: []
       summary: "Add an expense to a trip (converted to the trip currency on spent_at)"
@@ -1876,6 +1893,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TripMomentDto"
+        409:
+          description: "code CLIENT_ID_CONFLICT: this client_id already created an entry on another trip."
       security:
         - bearer: []
       summary: "Add a moment (a note, optionally with photos) to a trip"
@@ -2863,6 +2882,75 @@ paths:
       summary: "Get current backend version"
       tags:
         - "version"
+  /api/version/check:
+    post:
+      operationId: "AppVersionController_check"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppCheckDto"
+      responses:
+        200:
+          description: ""
+      summary: "Whether the installed native app needs an update"
+      tags:
+        - "version"
+  /api/admin/app-updates:
+    get:
+      operationId: "AdminAppUpdatesController_overview"
+      parameters: []
+      responses:
+        200:
+          description: ""
+      security:
+        - cookie: []
+      summary: "Published app versions and the users who have not updated"
+      tags:
+        - "admin"
+  /api/admin/app-updates/releases/{platform}:
+    put:
+      operationId: "AdminAppUpdatesController_saveRelease"
+      parameters:
+        - name: "platform"
+          required: true
+          in: "path"
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAppReleaseDto"
+      responses:
+        200:
+          description: ""
+      security:
+        - cookie: []
+      summary: "Set the latest published and minimum supported app version of a platform"
+      tags:
+        - "admin"
+  /api/admin/app-updates/remind:
+    post:
+      operationId: "AdminAppUpdatesController_remind"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RemindUpdateDto"
+      responses:
+        200:
+          description: ""
+      security:
+        - cookie: []
+      summary: "Show the update screen again and push a notification to one or all outdated users"
+      tags:
+        - "admin"
   /api/user-settings:
     get:
       operationId: "UserSettingsController_getSettings"
@@ -4772,6 +4860,7 @@ components:
           type: "string"
           enum:
             - "ANDROID"
+            - "IOS"
             - "WEB"
       required:
         - "token"
@@ -6602,6 +6691,76 @@ components:
           example: "friend@example.com"
       required:
         - "email"
+    TripOverviewItemDto:
+      type: "object"
+      properties:
+        id:
+          type: "number"
+        car_id:
+          type: "number"
+        user_id:
+          type: "number"
+        name:
+          type: "string"
+        destination:
+          type: "string"
+          nullable: true
+        start_date:
+          format: "date-time"
+          type: "string"
+        end_date:
+          format: "date-time"
+          type: "string"
+          nullable: true
+        currency:
+          type: "string"
+        budget:
+          type: "number"
+          nullable: true
+        start_mileage:
+          type: "number"
+          nullable: true
+        end_mileage:
+          type: "number"
+          nullable: true
+        notes:
+          type: "string"
+          nullable: true
+        finished_at:
+          format: "date-time"
+          type: "string"
+          nullable: true
+          description: "Set when the trip was finished; null = still open."
+        journal_entry_id:
+          type: "number"
+          nullable: true
+          description: "Jurnal entry written from this trip."
+        created_at:
+          format: "date-time"
+          type: "string"
+        updated_at:
+          format: "date-time"
+          type: "string"
+        summary:
+          $ref: "#/components/schemas/TripSummaryDto"
+        car_label:
+          type: "string"
+          description: "The user's nickname of the trip's car, else make + model (no plate)."
+        car_access:
+          type: "boolean"
+          description: "false = only the trip itself was shared, the user has no access to its car."
+      required:
+        - "id"
+        - "car_id"
+        - "user_id"
+        - "name"
+        - "start_date"
+        - "currency"
+        - "created_at"
+        - "updated_at"
+        - "summary"
+        - "car_label"
+        - "car_access"
     TripListItemDto:
       type: "object"
       properties:
@@ -6821,6 +6980,10 @@ components:
           description: "With duplicate_resolution \"merge\": the candidate to merge into (from the 409 body)."
           allOf:
             - $ref: "#/components/schemas/MergeIntoDto"
+        client_id:
+          type: "string"
+          format: "uuid"
+          description: "Chosen by the app; repeating a create with the same value returns the existing expense. Not accepted on update."
       required:
         - "category"
         - "spent_at"
@@ -6944,6 +7107,10 @@ components:
           description: "Only on create: this expense was merged into one another user already logged (no new expense was created)."
           allOf:
             - $ref: "#/components/schemas/MergedWithDto"
+        client_id:
+          type: "string"
+          nullable: true
+          description: "UUID sent by the app on create."
       required:
         - "id"
         - "trip_id"
@@ -7101,6 +7268,10 @@ components:
           example: 87.3
           nullable: true
           description: "Speed in km/h at the moment (Live snapshot)."
+        client_id:
+          type: "string"
+          format: "uuid"
+          description: "Chosen by the app; repeating a create with the same value returns the existing memory. Not accepted on update."
       required:
         - "happened_at"
     TripMomentDto:
@@ -7158,6 +7329,10 @@ components:
         updated_at:
           format: "date-time"
           type: "string"
+        client_id:
+          type: "string"
+          nullable: true
+          description: "UUID sent by the app on create."
       required:
         - "id"
         - "trip_id"
@@ -8812,6 +8987,56 @@ components:
           type: "array"
           items:
             type: "string"
+    AppCheckDto:
+      type: "object"
+      properties:
+        platform:
+          type: "string"
+          enum:
+            - "android"
+            - "ios"
+        version:
+          type: "string"
+        build:
+          type: "number"
+        store:
+          type: "string"
+          enum:
+            - "available"
+            - "none"
+            - "error"
+            - "skipped"
+        storeError:
+          type: "string"
+          description: "Store error text, for diagnosis only"
+      required:
+        - "platform"
+        - "version"
+    UpdateAppReleaseDto:
+      type: "object"
+      properties:
+        latestVersion:
+          type: "string"
+        latestBuild:
+          type: "number"
+          nullable: true
+        minVersion:
+          type: "string"
+          nullable: true
+        minBuild:
+          type: "number"
+          nullable: true
+      required:
+        - "latestVersion"
+    RemindUpdateDto:
+      type: "object"
+      properties:
+        userId:
+          type: "number"
+          description: "Remind this user only"
+        all:
+          type: "boolean"
+          description: "Remind every outdated user"
     UserSettingsDto:
       type: "object"
       properties:
@@ -8892,12 +9117,12 @@ components:
           items:
             type: "number"
             enum:
-              - 0
-              - 1
-              - 3
-              - 7
-              - 14
               - 30
+              - 14
+              - 7
+              - 3
+              - 1
+              - 0
         maintenance_reminders_enabled:
           type: "boolean"
           example: true
@@ -9408,6 +9633,8 @@ components:
         reports:
           type: "boolean"
         driver_assignment:
+          type: "boolean"
+        trips:
           type: "boolean"
     UpdateAiSettingsDto:
       type: "object"
