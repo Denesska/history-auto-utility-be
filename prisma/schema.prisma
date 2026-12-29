@@ -1399,8 +1399,28 @@ model TripExpense {
   created_at         DateTime            @default(now())
   updated_at         DateTime            @updatedAt
   moments            TripMoment[]
+  /// UUID chosen by the app, so a repeated create (lost response) returns this row instead of a second one.
+  client_id          String?             @db.VarChar(36)
+  client_merges      TripExpenseClientMerge[]
 
+  @@unique([user_id, client_id])
   @@index([trip_id, spent_at])
+}
+
+/// A create request (by its client_id) that was merged into an existing expense, which may be somebody else's.
+model TripExpenseClientMerge {
+  /// Who sent the merged request.
+  user_id      Int
+  client_id    String      @db.VarChar(36)
+  expense_id   Int
+  expense      TripExpense @relation(fields: [expense_id], references: [id], onDelete: Cascade)
+  /// `merged_with` of the original response.
+  by_user_name String
+  source       String
+  created_at   DateTime    @default(now())
+
+  @@id([user_id, client_id])
+  @@index([expense_id])
 }
 
 /// A moment of the trip (a note, optionally with photos) — raw material for the AI-written Jurnal story.
@@ -1431,9 +1451,12 @@ model TripMoment {
   altitude_m      Float?
   /// km/h at the moment (Live snapshot).
   speed_kmh       Float?
+  /// UUID chosen by the app, so a repeated create (lost response) returns this row instead of a second one.
+  client_id       String?  @db.VarChar(36)
   created_at      DateTime @default(now())
   updated_at      DateTime @updatedAt
 
+  @@unique([user_id, client_id])
   @@index([trip_id, happened_at])
   @@index([expense_id])
 }

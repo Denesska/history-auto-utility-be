@@ -61,6 +61,7 @@ export class TripExpenseDto {
   @ApiProperty() created_at: Date;
   @ApiProperty() updated_at: Date;
   @ApiPropertyOptional({ type: MergedWithDto, description: 'Only on create: this expense was merged into one another user already logged (no new expense was created).' }) merged_with?: MergedWithDto;
+  @ApiPropertyOptional({ nullable: true, description: 'UUID sent by the app on create.' }) client_id: string | null;
 }
 
 export class TripMomentDto {
@@ -81,6 +82,7 @@ export class TripMomentDto {
   @ApiPropertyOptional({ nullable: true, description: 'km/h at the moment (Live snapshot).' }) speed_kmh: number | null;
   @ApiProperty() created_at: Date;
   @ApiProperty() updated_at: Date;
+  @ApiPropertyOptional({ nullable: true, description: 'UUID sent by the app on create.' }) client_id: string | null;
 }
 
 export class TripPhotoDto {
