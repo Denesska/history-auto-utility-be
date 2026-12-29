@@ -1818,7 +1818,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/TripExpenseDto"
         409:
-          description: "code POSSIBLE_DUPLICATE: body { code, same_user, message, candidate: { kind, id, by_user_name, date, amount, currency, category_or_type, description, location_name } }. Resend with duplicate_resolution merge (+ merge_into) or separate; same_user=true only allows separate."
+          description: "code CLIENT_ID_CONFLICT: this client_id already created an entry on another trip.\n\ncode POSSIBLE_DUPLICATE: body { code, same_user, message, candidate: { kind, id, by_user_name, date, amount, currency, category_or_type, description, location_name } }. Resend with duplicate_resolution merge (+ merge_into) or separate; same_user=true only allows separate."
       security:
         - bearer: []
       summary: "Add an expense to a trip (converted to the trip currency on spent_at)"
@@ -1893,6 +1893,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TripMomentDto"
+        409:
+          description: "code CLIENT_ID_CONFLICT: this client_id already created an entry on another trip."
       security:
         - bearer: []
       summary: "Add a moment (a note, optionally with photos) to a trip"
@@ -6978,6 +6980,10 @@ components:
           description: "With duplicate_resolution \"merge\": the candidate to merge into (from the 409 body)."
           allOf:
             - $ref: "#/components/schemas/MergeIntoDto"
+        client_id:
+          type: "string"
+          format: "uuid"
+          description: "Chosen by the app; repeating a create with the same value returns the existing expense. Not accepted on update."
       required:
         - "category"
         - "spent_at"
@@ -7101,6 +7107,10 @@ components:
           description: "Only on create: this expense was merged into one another user already logged (no new expense was created)."
           allOf:
             - $ref: "#/components/schemas/MergedWithDto"
+        client_id:
+          type: "string"
+          nullable: true
+          description: "UUID sent by the app on create."
       required:
         - "id"
         - "trip_id"
@@ -7258,6 +7268,10 @@ components:
           example: 87.3
           nullable: true
           description: "Speed in km/h at the moment (Live snapshot)."
+        client_id:
+          type: "string"
+          format: "uuid"
+          description: "Chosen by the app; repeating a create with the same value returns the existing memory. Not accepted on update."
       required:
         - "happened_at"
     TripMomentDto:
@@ -7315,6 +7329,10 @@ components:
         updated_at:
           format: "date-time"
           type: "string"
+        client_id:
+          type: "string"
+          nullable: true
+          description: "UUID sent by the app on create."
       required:
         - "id"
         - "trip_id"
