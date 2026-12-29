@@ -12,6 +12,10 @@ generator client {
 model User {
   id                            Int                       @id @default(autoincrement())
   google_id                     String                    @unique
+  /// Apple's stable user identifier (`sub`) for "Sign in with Apple"; null until the account uses it.
+  apple_sub                     String?                   @unique
+  /// Encrypted (FieldEncryptionService) map of Apple client id -> refresh token, kept only to revoke it when the account is deleted.
+  apple_tokens                  String?
   email                         String                    @unique
   first_name                    String
   last_name                     String
