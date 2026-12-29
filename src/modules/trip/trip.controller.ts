@@ -47,6 +47,7 @@ export class TripController {
   @ApiOperation({ summary: 'Add an expense to a trip (converted to the trip currency on spent_at)' })
   @ApiResponse({ status: 201, type: TripExpenseDto, description: 'Created, or (merged_with set) merged into an entry another user already logged.' })
   @ApiResponse({ status: 409, description: 'code POSSIBLE_DUPLICATE: body { code, same_user, message, candidate: { kind, id, by_user_name, date, amount, currency, category_or_type, description, location_name } }. Resend with duplicate_resolution merge (+ merge_into) or separate; same_user=true only allows separate.' })
+  @ApiResponse({ status: 409, description: 'code CLIENT_ID_CONFLICT: this client_id already created an entry on another trip.' })
   addExpense(@Req() req: RequestWithUser, @Param('id', ParseIntPipe) id: number, @Body() dto: CreateTripExpenseDto) {
     return this.tripService.addExpense(id, dto, req.user.id);
   }
@@ -68,6 +69,7 @@ export class TripController {
   @Post(':id/moment')
   @ApiOperation({ summary: 'Add a moment (a note, optionally with photos) to a trip' })
   @ApiResponse({ status: 201, type: TripMomentDto })
+  @ApiResponse({ status: 409, description: 'code CLIENT_ID_CONFLICT: this client_id already created an entry on another trip.' })
   addMoment(@Req() req: RequestWithUser, @Param('id', ParseIntPipe) id: number, @Body() dto: CreateTripMomentDto) {
     return this.tripService.addMoment(id, dto, req.user.id);
   }

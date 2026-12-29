@@ -1,4 +1,4 @@
-import { IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TripExpenseCategory } from '@prisma/client';
@@ -130,4 +130,10 @@ export class CreateTripExpenseDto {
   @Type(() => MergeIntoDto)
   @ApiPropertyOptional({ type: MergeIntoDto, description: 'With duplicate_resolution "merge": the candidate to merge into (from the 409 body).' })
   readonly merge_into?: MergeIntoDto;
+
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.toLowerCase() : value))
+  @IsUUID()
+  @ApiPropertyOptional({ format: 'uuid', description: 'Chosen by the app; repeating a create with the same value returns the existing expense. Not accepted on update.' })
+  readonly client_id?: string;
 }

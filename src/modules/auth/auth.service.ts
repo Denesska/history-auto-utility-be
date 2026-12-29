@@ -6,6 +6,11 @@ import { JwtUserPayload } from './dto/jwt-payload.dto';
 import { DEV_BYPASS_USER } from './auth.constants';
 import { parseSessionContext, SessionContext } from '../../common/context/session-context';
 
+// Sliding session: every successful refresh of a token older than this re-issues
+// it, so only REFRESH_TOKEN_LIFETIME of inactivity ends the session.
+const REFRESH_TOKEN_LIFETIME = '30d';
+const REFRESH_ROTATE_AFTER_SECONDS = 24 * 60 * 60;
+
 const BCRYPT_ROUNDS = 10;
 
 @Injectable()
@@ -27,7 +32,7 @@ export class AuthService {
   generateRefreshToken(userId: string, ctx: SessionContext): string {
     return this.jwtService.sign(
       { sub: userId, ctx },
-      { secret: process.env.JWT_REFRESH_SECRET, expiresIn: '7d' },
+      { secret: process.env.JWT_REFRESH_SECRET, expiresIn: REFRESH_TOKEN_LIFETIME },
     );
   }
 
@@ -41,9 +46,29 @@ export class AuthService {
   async getRefreshTokenByUserId(userId: string): Promise<string | null> {
     const user = await this.prisma.user.findUnique({
       where: { google_id: userId },
-      select: { refresh_token: true },
+      select: { refresh_token: true, disabled_at: true },
     });
+    // A disabled account can't extend its session, whatever is still stored.
+    if (user?.disabled_at) {
+      return null;
+    }
     return user?.refresh_token || null;
+  }
+
+  /**
+   * Replaces the stored refresh token if it was issued more than a day ago.
+   * The update is conditional on the stored value being unchanged, so a
+   * concurrent logout (or a new login) is never overwritten.
+   */
+  async rotateRefreshTokenIfStale(userId: string, currentToken: string, ctx: SessionContext): Promise<void> {
+    const issuedAt = (this.jwtService.decode(currentToken) as { iat?: number } | null)?.iat;
+    if (issuedAt && Date.now() / 1000 - issuedAt <= REFRESH_ROTATE_AFTER_SECONDS) {
+      return;
+    }
+    await this.prisma.user.updateMany({
+      where: { google_id: userId, refresh_token: currentToken },
+      data: { refresh_token: this.generateRefreshToken(userId, ctx) },
+    });
   }
 
   /** Context a refresh token was issued with; personal for refresh tokens issued before contexts existed. */
