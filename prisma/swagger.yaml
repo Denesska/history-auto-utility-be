@@ -2880,6 +2880,75 @@ paths:
       summary: "Get current backend version"
       tags:
         - "version"
+  /api/version/check:
+    post:
+      operationId: "AppVersionController_check"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppCheckDto"
+      responses:
+        200:
+          description: ""
+      summary: "Whether the installed native app needs an update"
+      tags:
+        - "version"
+  /api/admin/app-updates:
+    get:
+      operationId: "AdminAppUpdatesController_overview"
+      parameters: []
+      responses:
+        200:
+          description: ""
+      security:
+        - cookie: []
+      summary: "Published app versions and the users who have not updated"
+      tags:
+        - "admin"
+  /api/admin/app-updates/releases/{platform}:
+    put:
+      operationId: "AdminAppUpdatesController_saveRelease"
+      parameters:
+        - name: "platform"
+          required: true
+          in: "path"
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAppReleaseDto"
+      responses:
+        200:
+          description: ""
+      security:
+        - cookie: []
+      summary: "Set the latest published and minimum supported app version of a platform"
+      tags:
+        - "admin"
+  /api/admin/app-updates/remind:
+    post:
+      operationId: "AdminAppUpdatesController_remind"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RemindUpdateDto"
+      responses:
+        200:
+          description: ""
+      security:
+        - cookie: []
+      summary: "Show the update screen again and push a notification to one or all outdated users"
+      tags:
+        - "admin"
   /api/user-settings:
     get:
       operationId: "UserSettingsController_getSettings"
@@ -8899,6 +8968,56 @@ components:
           type: "array"
           items:
             type: "string"
+    AppCheckDto:
+      type: "object"
+      properties:
+        platform:
+          type: "string"
+          enum:
+            - "android"
+            - "ios"
+        version:
+          type: "string"
+        build:
+          type: "number"
+        store:
+          type: "string"
+          enum:
+            - "available"
+            - "none"
+            - "error"
+            - "skipped"
+        storeError:
+          type: "string"
+          description: "Store error text, for diagnosis only"
+      required:
+        - "platform"
+        - "version"
+    UpdateAppReleaseDto:
+      type: "object"
+      properties:
+        latestVersion:
+          type: "string"
+        latestBuild:
+          type: "number"
+          nullable: true
+        minVersion:
+          type: "string"
+          nullable: true
+        minBuild:
+          type: "number"
+          nullable: true
+      required:
+        - "latestVersion"
+    RemindUpdateDto:
+      type: "object"
+      properties:
+        userId:
+          type: "number"
+          description: "Remind this user only"
+        all:
+          type: "boolean"
+          description: "Remind every outdated user"
     UserSettingsDto:
       type: "object"
       properties:
