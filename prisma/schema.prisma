@@ -22,6 +22,7 @@ model User {
   // Throttled — written by ActivityService's periodic flush, not on every request.
   last_active_at                DateTime?
   activity_days                 UserActivityDay[]
+  app_installations             AppInstallation[]
   cars                          Car[]
   trips                         Trip[]
   trip_accesses                 TripUserAccess[]          @relation("TripAccessUser")
@@ -1432,4 +1433,33 @@ model TripMoment {
 
   @@index([trip_id, happened_at])
   @@index([expense_id])
+}
+
+/// Newest published native app per platform, set from the admin page once the store really offers it.
+model AppRelease {
+  platform       String   @id // 'android' | 'ios'
+  latest_version String
+  latest_build   Int?
+  /// Anything older than this is blocked behind the "update required" screen. Null = nothing is blocked.
+  min_version    String?
+  min_build      Int?
+  updated_at     DateTime @default(now()) @updatedAt
+
+  @@map("app_releases")
+}
+
+/// The native app version each user last used, per platform (from the client headers and update checks).
+model AppInstallation {
+  user_id             Int
+  platform            String // 'android' | 'ios'
+  app_version         String
+  app_build           Int?
+  last_seen_at        DateTime  @default(now())
+  /// Last "remind again" by an admin: makes the client ignore a postponed update screen.
+  remind_requested_at DateTime?
+
+  user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, platform])
+  @@map("app_installations")
 }

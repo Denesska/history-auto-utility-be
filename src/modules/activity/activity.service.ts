@@ -5,6 +5,14 @@ import { localDay } from './activity-date.util';
 
 export type ClientPlatform = 'ios' | 'android' | 'web';
 
+interface PendingInstall {
+  userId: number;
+  platform: 'ios' | 'android';
+  version: string;
+  build: number | null;
+  lastSeen: Date;
+}
+
 interface PendingDay {
   userId: number;
   day: string;
@@ -27,11 +35,18 @@ interface PendingDay {
 export class ActivityService implements OnModuleDestroy {
   private readonly _logger = new Logger(ActivityService.name);
   private _pending = new Map<string, PendingDay>();
+  private _installs = new Map<string, PendingInstall>();
 
   constructor(private readonly prisma: PrismaService) {}
 
-  record(userId: number, platform: ClientPlatform | null, appVersion: string | null): void {
+  record(userId: number, platform: ClientPlatform | null, appVersion: string | null, appBuild: number | null = null): void {
     const now = new Date();
+    if ((platform === 'android' || platform === 'ios') && appVersion) {
+      const installKey = `${userId}:${platform}`;
+      const previous = this._installs.get(installKey);
+      const build = appBuild ?? (previous?.version === appVersion ? previous.build : null);
+      this._installs.set(installKey, { userId, platform, version: appVersion, build, lastSeen: now });
+    }
     const day = localDay(now);
     const key = `${userId}:${day}`;
     const entry = this._pending.get(key);
@@ -47,6 +62,7 @@ export class ActivityService implements OnModuleDestroy {
 
   @Interval(60_000)
   async flush(): Promise<void> {
+    await this.flushInstallations();
     if (this._pending.size === 0) return;
     const batch = [...this._pending.values()];
     this._pending = new Map();
@@ -84,6 +100,25 @@ export class ActivityService implements OnModuleDestroy {
       // A user deleted between the hit and the flush fails the FK — drop the
       // batch rather than retrying forever; it's analytics, not data.
       this._logger.warn(`activity flush failed (${batch.length} entries dropped): ${(err as Error)?.message}`);
+    }
+  }
+
+  /** Kept apart from the day counters so that a problem with one never drops the other. */
+  private async flushInstallations(): Promise<void> {
+    if (this._installs.size === 0) return;
+    const batch = [...this._installs.values()];
+    this._installs = new Map();
+
+    for (const e of batch) {
+      try {
+        await this.prisma.appInstallation.upsert({
+          where: { user_id_platform: { user_id: e.userId, platform: e.platform } },
+          create: { user_id: e.userId, platform: e.platform, app_version: e.version, app_build: e.build, last_seen_at: e.lastSeen },
+          update: { app_version: e.version, last_seen_at: e.lastSeen, ...(e.build ? { app_build: e.build } : {}) },
+        });
+      } catch (err) {
+        this._logger.warn(`app version flush failed for user=${e.userId}: ${(err as Error)?.message}`);
+      }
     }
   }
 
