@@ -13,9 +13,10 @@ import { OVERDUE_STEP_DAYS, computePlanDueItems, decideDueAction, decideStage, P
 import {
   DEFAULT_REMINDER_DAYS,
   EMAIL_RETRY_DAYS,
-  EXPIRED_OFFSET,
   MS_PER_DAY,
   UserWithSettings,
+  daysUntil,
+  dueReminderOffset,
   reminderCarLabel,
   reminderLang,
   startOfDay,
@@ -216,18 +217,24 @@ export class MaintenanceRemindersService {
         const reminderDays = user.settings?.expiry_reminder_days ?? DEFAULT_REMINDER_DAYS;
         for (const record of car.maintenanceRecords) {
           if (!record.expiry_date) continue;
-          const daysLeft = Math.round((startOfDay(record.expiry_date).getTime() - today.getTime()) / MS_PER_DAY);
+          const daysLeft = daysUntil(record.expiry_date, today);
           const snooze = ctx.snoozes.get(snoozeMapKey(user.id, 'MAINTENANCE_RECORD', String(record.id)));
           const snoozed = snoozeState(snooze, today);
           if (snoozed === 'silent') continue;
           const snoozeEnded = snoozed === 'ended' && daysLeft >= -SNOOZE_END_MAX_DAYS_PAST;
-          if (!snoozeEnded) {
-            if (daysLeft < EXPIRED_OFFSET) continue;
-            if (daysLeft !== EXPIRED_OFFSET && !reminderDays.includes(daysLeft)) continue;
-          }
+          const offset = snoozeEnded
+            ? daysLeft
+            : dueReminderOffset({
+                daysLeft,
+                reminderDays,
+                sentOffsets: this.sentRecordOffsets(ctx, user.id, car.id, record.id),
+                expiresAt: record.expiry_date,
+                pausedUntil: [snooze?.until, ctx.mutes.get(carMuteMapKey(user.id, car.id))?.until],
+              });
+          if (offset == null) continue;
           summary.itemsConsidered++;
           try {
-            await this.handleRecordDate(ctx, user, car, carLabel, record, daysLeft, snoozeEnded ? (snooze as ReminderSnooze) : undefined);
+            await this.handleRecordDate(ctx, user, car, carLabel, record, daysLeft, offset, snoozeEnded ? (snooze as ReminderSnooze) : undefined);
           } catch (error) {
             summary.failures++;
             this.logger.error(
@@ -370,6 +377,8 @@ export class MaintenanceRemindersService {
     carLabel: string,
     record: MaintenanceRecord,
     daysLeft: number,
+    /** The chosen offset this counts as; above `daysLeft` when a missed one is made up. */
+    offset: number,
     endedSnooze?: ReminderSnooze,
   ): Promise<void> {
     const payload: ReminderPayload = {
@@ -388,7 +397,13 @@ export class MaintenanceRemindersService {
       await this.handleSnoozeEnd(ctx, user, car, `rec:${record.id}:${daysLeft}`, { ...payload, snoozeEnd: true }, endedSnooze);
       return;
     }
-    await this.handleReminder(ctx, user, car, `rec:${record.id}:${daysLeft}`, payload);
+    await this.handleReminder(ctx, user, car, `rec:${record.id}:${offset}`, payload);
+  }
+
+  /** Offsets already sent for a record date (`rec:<id>:<offset>` rows, not the snooze-end ones). */
+  private sentRecordOffsets(ctx: RunContext, userId: number, carId: number, recordId: number): number[] {
+    const prefix = `${userId}:${carId}:rec:${recordId}:`;
+    return [...ctx.sent.keys()].filter(k => k.startsWith(prefix)).map(k => Number(k.slice(prefix.length))).filter(Number.isInteger);
   }
 
   /**
