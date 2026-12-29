@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
@@ -105,8 +105,8 @@ function random(): string {
   return randomBytes(32).toString('base64url');
 }
 
-function invalidState(): UnauthorizedException {
-  return new UnauthorizedException({
+function invalidState(): BadRequestException {
+  return new BadRequestException({
     code: 'APPLE_STATE_INVALID',
     message: 'The sign-in attempt expired, please try again',
   });

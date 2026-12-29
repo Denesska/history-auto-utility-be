@@ -1,4 +1,4 @@
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { createPublicKey, JsonWebKey } from 'crypto';
 import { APPLE_ISSUER } from './apple.config';
@@ -16,8 +16,9 @@ export interface AppleIdentity {
   emailVerified: boolean;
 }
 
-export function appleTokenInvalid(): UnauthorizedException {
-  return new UnauthorizedException({
+/** 400, not 401: a 401 would make the app try to refresh a session it doesn't have. */
+export function appleTokenInvalid(): BadRequestException {
+  return new BadRequestException({
     code: 'APPLE_TOKEN_INVALID',
     message: 'Invalid Apple identity token',
   });

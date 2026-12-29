@@ -10,14 +10,12 @@ describe('AccountService.deleteMyAccount and Apple tokens', () => {
         jest.fn().mockResolvedValue(method === 'findMany' ? [] : { count: 0 }),
     });
     const userTable = {
-      findUnique: jest
-        .fn()
-        .mockResolvedValue({
-          id: 7,
-          email: 'ana@example.com',
-          is_company_managed: false,
-          ...user,
-        }),
+      findUnique: jest.fn().mockResolvedValue({
+        id: 7,
+        email: 'ana@example.com',
+        is_company_managed: false,
+        ...user,
+      }),
       update: jest.fn(async ({ data }) =>
         calls.push(`anonymize:${data.apple_sub}:${data.apple_tokens}`),
       ),

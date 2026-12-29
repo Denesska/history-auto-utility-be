@@ -38,13 +38,11 @@ describe('AppleAuthController', () => {
       },
     };
     verifier = {
-      verify: jest
-        .fn()
-        .mockResolvedValue({
-          sub: 's',
-          email: user.email,
-          emailVerified: true,
-        }),
+      verify: jest.fn().mockResolvedValue({
+        sub: 's',
+        email: user.email,
+        emailVerified: true,
+      }),
     };
     tokens = { storeFromCode: jest.fn() };
     accounts = { resolve: jest.fn().mockResolvedValue(user) };
