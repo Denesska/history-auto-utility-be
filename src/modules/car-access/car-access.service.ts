@@ -20,10 +20,12 @@ import {
   resolveMailLang,
 } from '../mail/templates/base-email.template';
 import { NotificationsService } from '../notifications/notifications.service';
+import { StorageService } from '../storage/storage.service';
 import { InviteUserDto } from './dto/invite-user.dto';
 import { ChangeRoleDto } from './dto/change-role.dto';
 import {
   CarAccessDto,
+  CarInvitationDto,
   SharedCarDto,
   ShareUserSearchResultDto,
 } from './dto/car-access.dto';
@@ -35,6 +37,7 @@ export class CarAccessService {
     private readonly mailService: MailService,
     private readonly configService: ConfigService,
     private readonly notificationsService: NotificationsService,
+    private readonly storage: StorageService,
   ) {}
 
   // ── helpers ────────────────────────────────────────────────────────────
@@ -571,6 +574,69 @@ export class CarAccessService {
     await this.prisma.carUserAccess.delete({
       where: { car_id_user_id: { car_id: carId, user_id: user.id } },
     });
+
+    // Refused invitation: its notification would keep offering an Accept that fails.
+    if (!access.accepted_at) {
+      await this.prisma.notification.deleteMany({
+        where: {
+          user_id: user.id,
+          type: NotificationType.CAR_SHARED,
+          data: { path: ['carId'], equals: carId },
+        },
+      });
+    }
+  }
+
+  // ── pending invitation ─────────────────────────────────────────────────
+
+  /** The caller's own pending invitation to a car; 404 for anything else. */
+  async getPendingInvitation(
+    carId: number,
+    googleId: string,
+  ): Promise<CarInvitationDto> {
+    const user = await this.resolveUser(googleId);
+    const entry = await this.prisma.carUserAccess.findUnique({
+      where: { car_id_user_id: { car_id: carId, user_id: user.id } },
+      include: {
+        car: {
+          select: {
+            id: true,
+            make: true,
+            model: true,
+            variant: true,
+            year: true,
+            license_plate: true,
+            organization_id: true,
+            photos: { select: { url: true, is_default: true } },
+          },
+        },
+        invited_by: { select: { first_name: true, last_name: true } },
+      },
+    });
+    if (!entry || entry.accepted_at || entry.car.organization_id != null)
+      throw new NotFoundException('Invitation not found');
+
+    const { car, invited_by } = entry;
+    const photo = car.photos.find((p) => p.is_default) ?? car.photos[0];
+
+    return {
+      car_id: car.id,
+      make: car.make,
+      model: car.model,
+      variant: car.variant,
+      year: car.year,
+      license_plate: car.license_plate,
+      role: entry.role,
+      invited_by_name:
+        `${invited_by.first_name} ${invited_by.last_name}`.trim(),
+      photo_url: photo ? await this.resolvePhotoUrl(photo.url) : null,
+    };
+  }
+
+  /** Same rule as the car photos elsewhere: local and absolute URLs as they are, storage keys signed. */
+  private async resolvePhotoUrl(url: string): Promise<string> {
+    if (url.startsWith('/') || url.startsWith('http')) return url;
+    return this.storage.createPresignedGetUrl(url);
   }
 
   // ── shared cars ────────────────────────────────────────────────────────

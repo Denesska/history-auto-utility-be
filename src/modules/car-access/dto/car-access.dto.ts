@@ -44,3 +44,16 @@ export class SharedCarDto {
   @ApiPropertyOptional({ type: ShareUserSearchResultDto, nullable: true })
   owner: ShareUserSearchResultDto | null;
 }
+
+/** What a pending invitee may see of a car before accepting — nothing more. */
+export class CarInvitationDto {
+  @ApiProperty() car_id: number;
+  @ApiProperty() make: string;
+  @ApiProperty() model: string;
+  @ApiPropertyOptional({ nullable: true }) variant: string | null;
+  @ApiProperty() year: number;
+  @ApiProperty() license_plate: string;
+  @ApiProperty({ enum: CarAccessRole }) role: CarAccessRole;
+  @ApiProperty() invited_by_name: string;
+  @ApiPropertyOptional({ nullable: true }) photo_url: string | null;
+}
