@@ -39,6 +39,15 @@ export class BlogEntryDto {
   @ApiProperty({ example: 1 })
   user_id: number;
 
+  @ApiProperty({ description: 'false = the story of a trip the caller can open, written by someone else (read only).' })
+  is_author: boolean;
+
+  @ApiProperty({ description: 'The caller removed this shared entry from their Journal list.' })
+  is_hidden: boolean;
+
+  @ApiProperty({ example: 'Ana Pop' })
+  author_name: string;
+
   @ApiProperty({ enum: BlogCategory, example: BlogCategory.VEHICLE })
   category: BlogCategory;
 

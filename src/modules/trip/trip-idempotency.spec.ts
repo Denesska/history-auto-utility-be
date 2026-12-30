@@ -58,7 +58,7 @@ function build() {
     remove: jest.fn().mockResolvedValue(undefined),
     attach: jest.fn(async (rows: any[]) => rows.map((r) => ({ ...r, vignette: null }))),
   };
-  const access = { hasCarAccess: jest.fn().mockResolvedValue(true) };
+  const access = { hasCarAccess: jest.fn().mockResolvedValue(true), deletableCheck: () => async () => false };
   const duplicates = { findForTrip: jest.fn().mockResolvedValue(null), expenseFillPatch: jest.fn().mockReturnValue({}), possibleDuplicate: jest.fn() };
   const unused = {} as any;
   const service = new TripService(
@@ -112,7 +112,7 @@ describe('TripService repeated sends (client_id)', () => {
     const first = await service.addMoment(1, momentDto({ client_id: KEY }), USER);
     const second = await service.addMoment(1, momentDto({ client_id: KEY }), USER);
 
-    expect(second).toBe(first);
+    expect(second).toStrictEqual(first);
     expect(moments.create).toHaveBeenCalledTimes(1);
   });
 
@@ -163,7 +163,7 @@ describe('TripService repeated sends (client_id)', () => {
       throw p2002();
     });
 
-    await expect(service.addMoment(1, momentDto({ client_id: KEY }), USER)).resolves.toBe(winner);
+    await expect(service.addMoment(1, momentDto({ client_id: KEY }), USER)).resolves.toMatchObject(winner);
   });
 
   it('without client_id creates every time', async () => {

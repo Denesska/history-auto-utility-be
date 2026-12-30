@@ -1,7 +1,8 @@
+import { TripAccessService } from './trip-access.service';
 import { TripService } from './trip.service';
 
 type CarRow = { id: number; organization_id: number | null; status: 'ACTIVE' | 'SOLD'; make: string; model: string; nickname?: string };
-type TripRow = { id: number; car_id: number; start_date: Date; sharedWith?: { user_id: number; accepted_at: Date | null }[] };
+type TripRow = { id: number; car_id: number; start_date: Date; hidden_by?: { user_id: number }[]; sharedWith?: { user_id: number; accepted_at: Date | null }[] };
 
 const USER = 7;
 
@@ -14,6 +15,7 @@ function matches(row: any, where: any): boolean {
     if ('in' in cond) return cond.in.includes(value);
     if ('not' in cond) return value !== cond.not;
     if ('some' in cond) return value.some((v: any) => matches(v, cond.some));
+    if ('none' in cond) return !value.some((v: any) => matches(v, cond.none));
     return matches(value, cond);
   });
 }
@@ -21,10 +23,10 @@ function matches(row: any, where: any): boolean {
 function build(cars: CarRow[], trips: TripRow[], accessibleCarIds: number[]) {
   const findMany = jest.fn(async ({ where }: any) =>
     trips
-      .map((t) => ({ ...t, car: cars.find((c) => c.id === t.car_id)!, shared_users: t.sharedWith ?? [] }))
+      .map((t) => ({ ...t, car: cars.find((c) => c.id === t.car_id)!, shared_users: t.sharedWith ?? [], hidden_by: t.hidden_by ?? [] }))
       .filter((t) => matches(t, where))
       .sort((a, b) => b.start_date.getTime() - a.start_date.getTime() || b.id - a.id)
-      .map(({ car, shared_users: _s, sharedWith: _w, ...t }) => ({
+      .map(({ car, shared_users: _s, sharedWith: _w, hidden_by: _h, ...t }) => ({
         ...t,
         expenses: [],
         _count: { moments: 0 },
@@ -33,9 +35,15 @@ function build(cars: CarRow[], trips: TripRow[], accessibleCarIds: number[]) {
   );
   const carAccess = { getAccessibleCarIds: jest.fn().mockResolvedValue(accessibleCarIds) };
   const unused = {} as any;
+  const prisma = { trip: { findMany }, car: { findUnique: jest.fn().mockResolvedValue(null) } } as any;
+  const access = new TripAccessService(
+    prisma,
+    { assertHasAccess: jest.fn().mockResolvedValue(undefined) } as any,
+    unused, unused, unused,
+  );
   const service = new TripService(
-    { trip: { findMany } } as any, carAccess as any,
-    unused, unused, unused, unused, unused, unused, unused, unused,
+    prisma, carAccess as any,
+    unused, unused, unused, unused, unused, unused, access, unused,
   );
   return { service, findMany };
 }
@@ -71,6 +79,16 @@ describe('TripService.listAll', () => {
 
     expect(result.map((t) => [t.id, t.car_access])).toEqual([[30, true]]);
     expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves out trips the user removed, and only for them', async () => {
+    const { service } = build(
+      [car(1)],
+      [trip(50, 1, 1, { hidden_by: [{ user_id: USER }] }), trip(51, 1, 2, { hidden_by: [{ user_id: USER + 1 }] })],
+      [1],
+    );
+
+    expect((await service.listAll(USER)).map((t) => t.id)).toEqual([51]);
   });
 
   it('excludes trips of organization and SOLD cars', async () => {

@@ -45,6 +45,7 @@ export class UploadService {
   async requestUpload(userId: number, dto: RequestUploadDto): Promise<UploadResponseDto> {
     this.validateSize(dto.mimeType, dto.size);
     await this.assertContextAccess(userId, dto.contextType, dto.contextId);
+    await this.assertMayAttach(userId, dto.contextType, dto.contextId);
 
     const safeFileName = this.sanitizeFileName(dto.originalFileName);
     const fileKey = this.buildKey(userId, dto.contextType, dto.contextId, safeFileName);
@@ -80,6 +81,7 @@ export class UploadService {
 
     // Checked again here: confirming is what links the file, and access may have changed since the request.
     await this.assertContextAccess(userId, record.context_type as ContextType, record.context_id);
+    await this.assertMayAttach(userId, record.context_type as ContextType, record.context_id);
 
     const now = new Date();
     const updated = await this.prisma.uploadedFile.update({
@@ -253,6 +255,15 @@ export class UploadService {
       const shared = tripId != null
         && await this.prisma.tripUserAccess.findFirst({ where: { trip_id: tripId, user_id: userId, accepted_at: { not: null } }, select: { id: true } });
       if (!shared) throw notFound();
+    }
+  }
+
+  /** Adding a photo changes a trip memory, which only its author may do (everyone on the trip still sees them). */
+  private async assertMayAttach(userId: number, contextType: ContextType, contextId?: number | null): Promise<void> {
+    if (contextType !== 'trip_moment' || contextId == null) return;
+    const moment = await this.prisma.tripMoment.findUnique({ where: { id: contextId }, select: { user_id: true } });
+    if (moment && moment.user_id !== userId) {
+      throw new ForbiddenException({ code: 'TRIP_MOMENT_EDIT_FORBIDDEN', message: 'Only its author can edit this memory' });
     }
   }
 

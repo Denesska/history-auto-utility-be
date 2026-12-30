@@ -30,6 +30,11 @@ describe('UploadService — access to the upload target', () => {
       uploadedFile: { create, update: updateRecord, findUnique: findRecord },
       document: { findUnique: onCar, update: updateDocument },
       maintenanceRecord: { findUnique: onCar },
+      // Memory 1 is mine, memory 2 someone else's; both are in a trip on my car.
+      tripMoment: {
+        findUnique: async ({ where, select }: any) =>
+          select.trip ? { trip: { id: 3, car_id: MY_CAR } } : { user_id: where.id === 1 ? ME : ME + 1 },
+      },
       blogEntry: { findFirst: async ({ where }: any) => (where.id === 1 && where.user_id === ME ? { id: 1 } : null) },
     } as unknown as PrismaService;
     const carAccess = {
@@ -65,6 +70,13 @@ describe('UploadService — access to the upload target', () => {
   ])('refuses %s %d without creating anything', async (type, id) => {
     await expect(request(type, id)).rejects.toThrow(NotFoundException);
     expect(createPresignedPutUrl).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('lets only its author add photos to a memory', async () => {
+    await expect(request('trip_moment', 1)).resolves.toMatchObject({ fileId: 5 });
+    create.mockClear();
+    await expect(request('trip_moment', 2)).rejects.toThrow(ForbiddenException);
     expect(create).not.toHaveBeenCalled();
   });
 

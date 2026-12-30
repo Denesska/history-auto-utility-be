@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { NotificationType, Trip, User } from '@prisma/client';
+import { NotificationType, Prisma, Trip, User } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CarAccessService } from '../car-access/car-access.service';
 import { MailService } from '../mail/mail.service';
@@ -55,6 +55,16 @@ export class TripAccessService {
     if (!(await this.hasTripAccess(trip, userId))) throw new ForbiddenException('No access to this trip');
   }
 
+  /** `hasTripAccess` as a query filter, for reads that start from another table (the Journal). */
+  async accessibleTripWhere(userId: number): Promise<Prisma.TripWhereInput> {
+    return {
+      OR: [
+        { car_id: { in: await this.carAccess.getAccessibleCarIds(userId) } },
+        { shared_users: { some: { user_id: userId, accepted_at: { not: null } } } },
+      ],
+    };
+  }
+
   /** The trip creator or the owner of its car - the only ones who manage who the trip is shared with. */
   async isTripAdmin(trip: Pick<Trip, 'id' | 'car_id' | 'user_id'>, userId: number): Promise<boolean> {
     if (trip.user_id !== userId) {
@@ -62,6 +72,54 @@ export class TripAccessService {
       if (car?.user_id !== userId) return false;
     }
     return this.hasTripAccess(trip, userId);
+  }
+
+  /**
+   * Who may delete the trip for everybody: its creator, or the car owner once the creator has no access
+   * to the car any more (otherwise nobody could). Both need car access, because deleting also cleans up
+   * the car's Istoric and Documents. Returns a checker that looks each car and creator up once.
+   */
+  deletableCheck(userId: number): (trip: Pick<Trip, 'car_id' | 'user_id'>) => Promise<boolean> {
+    const cache = new Map<string, Promise<boolean>>();
+    const once = (key: string, load: () => Promise<boolean>) => {
+      if (!cache.has(key)) cache.set(key, load());
+      return cache.get(key)!;
+    };
+    const access = (carId: number, who: number) => once(`access:${carId}:${who}`, () => this.hasCarAccess(carId, who));
+    const owns = (carId: number) => once(`owner:${carId}`, async () =>
+      (await this.prisma.car.findUnique({ where: { id: carId }, select: { user_id: true } }))?.user_id === userId);
+    return async trip => {
+      if (!(await access(trip.car_id, userId))) return false;
+      if (trip.user_id === userId) return true;
+      return (await owns(trip.car_id)) && !(await access(trip.car_id, trip.user_id));
+    };
+  }
+
+  // ── remove for me ──────────────────────────────────────────────────────
+
+  /**
+   * Takes the trip out of the caller's lists only: a share is left for good, a trip reached through the
+   * car is hidden (undoable with `unhide`). A user with both gets both.
+   */
+  async hide(tripId: number, userId: number): Promise<{ hidden: boolean; left_share: boolean }> {
+    const trip = await this.findTripForUser(tripId, userId);
+    if (await this.deletableCheck(userId)(trip)) {
+      throw new BadRequestException({ code: 'TRIP_HIDE_OWN', message: 'Delete the trip instead' });
+    }
+    const hidden = await this.hasCarAccess(trip.car_id, userId);
+    if (hidden) {
+      await this.prisma.tripHidden.upsert({
+        where: { trip_id_user_id: { trip_id: tripId, user_id: userId } },
+        create: { trip_id: tripId, user_id: userId },
+        update: {},
+      });
+    }
+    const { count } = await this.prisma.tripUserAccess.deleteMany({ where: { trip_id: tripId, user_id: userId } });
+    return { hidden, left_share: count > 0 };
+  }
+
+  async unhide(tripId: number, userId: number): Promise<void> {
+    await this.prisma.tripHidden.deleteMany({ where: { trip_id: tripId, user_id: userId } });
   }
 
   // ── list ───────────────────────────────────────────────────────────────
@@ -107,6 +165,8 @@ export class TripAccessService {
       throw new BadRequestException({ code: 'TRIP_SHARE_ALREADY_HAS_ACCESS', message: 'User already has access to this trip through the car' });
     }
 
+    // A share brings the trip back for someone who once removed it.
+    await this.unhide(tripId, target.id);
     const entry = await this.prisma.tripUserAccess.create({
       data: { trip_id: tripId, user_id: target.id, invited_by_user_id: inviter.id },
       include: { user: { select: USER_SELECT }, invited_by: { select: USER_SELECT } },

@@ -1711,6 +1711,49 @@ paths:
       summary: "Leave a trip shared with you"
       tags:
         - "trip-access"
+  /api/trip/{id}/hide:
+    post:
+      operationId: "TripAccessController_hide"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                properties:
+                  hidden:
+                    type: "boolean"
+                  left_share:
+                    type: "boolean"
+        400:
+          description: "TRIP_HIDE_OWN - the caller can delete the trip."
+      security:
+        - cookie: []
+      summary: "Remove the trip for me only: leaves a share and/or hides a trip reached through the car"
+      tags:
+        - "trip-access"
+    delete:
+      operationId: "TripAccessController_unhide"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        204:
+          description: ""
+      security:
+        - cookie: []
+      summary: "Show a hidden trip again (undo)"
+      tags:
+        - "trip-access"
   /api/trip/{id}/access/{userId}:
     delete:
       operationId: "TripAccessController_remove"
@@ -2849,6 +2892,60 @@ paths:
       security:
         - bearer: []
       summary: "Delete a blog entry"
+      tags:
+        - "blog"
+  /api/blog/{id}/hide:
+    post:
+      operationId: "BlogController_hideEntry"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "string"
+      responses:
+        201:
+          description: ""
+      security:
+        - bearer: []
+      summary: "Remove a shared entry from my Journal list"
+      tags:
+        - "blog"
+    delete:
+      operationId: "BlogController_unhideEntry"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "string"
+      responses:
+        200:
+          description: ""
+      security:
+        - bearer: []
+      summary: "Add a removed shared entry back to my Journal list"
+      tags:
+        - "blog"
+  /api/blog/{id}/copy:
+    post:
+      operationId: "BlogController_copyEntry"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "string"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlogEntryDto"
+      security:
+        - bearer: []
+      summary: "My own draft copy of a shared entry, photos included"
       tags:
         - "blog"
   /api/blog/{id}/pin:
@@ -6621,6 +6718,9 @@ components:
           type: "string"
         summary:
           $ref: "#/components/schemas/TripSummaryDto"
+        can_delete:
+          type: "boolean"
+          description: "Caller may delete the trip for everyone; otherwise they can only remove it for themselves."
         pending:
           type: "boolean"
           description: "true = invitation not accepted yet."
@@ -6645,6 +6745,7 @@ components:
         - "created_at"
         - "updated_at"
         - "summary"
+        - "can_delete"
         - "pending"
         - "car_label"
         - "creator"
@@ -6743,6 +6844,9 @@ components:
           type: "string"
         summary:
           $ref: "#/components/schemas/TripSummaryDto"
+        can_delete:
+          type: "boolean"
+          description: "Caller may delete the trip for everyone; otherwise they can only remove it for themselves."
         car_label:
           type: "string"
           description: "The user's nickname of the trip's car, else make + model (no plate)."
@@ -6759,6 +6863,7 @@ components:
         - "created_at"
         - "updated_at"
         - "summary"
+        - "can_delete"
         - "car_label"
         - "car_access"
     TripListItemDto:
@@ -6813,6 +6918,9 @@ components:
           type: "string"
         summary:
           $ref: "#/components/schemas/TripSummaryDto"
+        can_delete:
+          type: "boolean"
+          description: "Caller may delete the trip for everyone; otherwise they can only remove it for themselves."
       required:
         - "id"
         - "car_id"
@@ -6823,6 +6931,7 @@ components:
         - "created_at"
         - "updated_at"
         - "summary"
+        - "can_delete"
     CreateTripDto:
       type: "object"
       properties:
@@ -7111,6 +7220,9 @@ components:
           type: "string"
           nullable: true
           description: "UUID sent by the app on create."
+        can_delete:
+          type: "boolean"
+          description: "Caller may delete it: its author or the trip manager, subject to the car-access lock."
       required:
         - "id"
         - "trip_id"
@@ -7123,6 +7235,7 @@ components:
         - "currency"
         - "created_at"
         - "updated_at"
+        - "can_delete"
     UpdateTripExpenseDto:
       type: "object"
       properties:
@@ -7333,6 +7446,12 @@ components:
           type: "string"
           nullable: true
           description: "UUID sent by the app on create."
+        can_edit:
+          type: "boolean"
+          description: "Caller is the author."
+        can_delete:
+          type: "boolean"
+          description: "Caller is the author or the trip manager."
       required:
         - "id"
         - "trip_id"
@@ -7342,6 +7461,8 @@ components:
         - "text"
         - "created_at"
         - "updated_at"
+        - "can_edit"
+        - "can_delete"
     UpdateTripMomentDto:
       type: "object"
       properties:
@@ -7463,6 +7584,9 @@ components:
           type: "string"
         summary:
           $ref: "#/components/schemas/TripSummaryDto"
+        can_delete:
+          type: "boolean"
+          description: "Caller may delete the trip for everyone; otherwise they can only remove it for themselves."
         expenses:
           description: "Descending by spent_at."
           type: "array"
@@ -7485,6 +7609,16 @@ components:
         car_access:
           type: "boolean"
           description: "Caller has access to the car; false = no vignette document, FUEL expenses stay plain (no Istoric record)."
+        journal_entry_state:
+          type: "string"
+          enum:
+            - "open"
+            - "unpublished"
+          nullable: true
+          description: "Linked Journal entry: whether the caller can open it; unpublished = someone else's draft. null = none."
+        journal_entry_is_author:
+          type: "boolean"
+          description: "false = the linked entry was written by someone else, so the caller may not replace it."
       required:
         - "id"
         - "car_id"
@@ -7495,11 +7629,14 @@ components:
         - "created_at"
         - "updated_at"
         - "summary"
+        - "can_delete"
         - "expenses"
         - "moments"
         - "access"
         - "can_share"
         - "car_access"
+        - "journal_entry_state"
+        - "journal_entry_is_author"
     TripHighlightDto:
       type: "object"
       properties:
@@ -8689,6 +8826,15 @@ components:
         user_id:
           type: "number"
           example: 1
+        is_author:
+          type: "boolean"
+          description: "false = the story of a trip the caller can open, written by someone else (read only)."
+        is_hidden:
+          type: "boolean"
+          description: "The caller removed this shared entry from their Journal list."
+        author_name:
+          type: "string"
+          example: "Ana Pop"
         category:
           type: "string"
           enum:
@@ -8796,6 +8942,9 @@ components:
       required:
         - "id"
         - "user_id"
+        - "is_author"
+        - "is_hidden"
+        - "author_name"
         - "category"
         - "title"
         - "slug"
