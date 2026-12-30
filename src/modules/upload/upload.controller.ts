@@ -1,11 +1,33 @@
 import { Scope } from '../../common/context/scope.decorator';
-import { BadRequestException, Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Post,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import type { Response } from 'express';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RequestWithUser } from '../auth/express-request.interface';
 import { UploadService } from './upload.service';
-import { CONTEXT_TYPES, ContextType, RequestUploadDto } from './dto/request-upload.dto';
+import {
+  CONTEXT_TYPES,
+  ContextType,
+  RequestUploadDto,
+} from './dto/request-upload.dto';
 import {
   ConfirmUploadResponseDto,
   ContextFileDto,
@@ -57,7 +79,8 @@ export class UploadController {
   @Get(':id/url')
   @ApiOperation({
     summary: 'Get a signed read URL for a file',
-    description: 'Returns a temporary signed GET URL. File must be owned by the authenticated user.',
+    description:
+      'Returns a temporary signed GET URL. File must be owned by the authenticated user.',
   })
   @ApiResponse({ status: 200, type: ReadUrlResponseDto })
   @ApiResponse({ status: 403, description: 'Not your file.' })
@@ -67,15 +90,23 @@ export class UploadController {
     @Param('id', ParseIntPipe) id: number,
     @Query('download') download?: string,
   ): Promise<ReadUrlResponseDto> {
-    return this.uploadService.getReadUrl(req.user.id, id, download === '1' || download === 'true');
+    return this.uploadService.getReadUrl(
+      req.user.id,
+      id,
+      download === '1' || download === 'true',
+    );
   }
 
   @Get(':id/thumb')
   @ApiOperation({
     summary: 'Redirect to a thumbnail of an image file',
-    description: 'Generates the WebP thumbnail on first use, then 302s to a short-lived signed URL. w is 240, 480 (default) or 960.',
+    description:
+      'Generates the WebP thumbnail on first use, then 302s to a short-lived signed URL. w is 240, 480 (default) or 960.',
   })
-  @ApiResponse({ status: 302, description: 'Redirect to the signed thumbnail URL.' })
+  @ApiResponse({
+    status: 302,
+    description: 'Redirect to the signed thumbnail URL.',
+  })
   @ApiResponse({ status: 413, description: 'Original image too large.' })
   @ApiResponse({ status: 415, description: 'Not an image.' })
   async getThumb(
@@ -91,7 +122,10 @@ export class UploadController {
   }
 
   @Get('context/:contextType/:contextId')
-  @ApiOperation({ summary: 'List uploaded files attached to a context (e.g. a maintenance record)' })
+  @ApiOperation({
+    summary:
+      'List uploaded files attached to a context (e.g. a maintenance record)',
+  })
   @ApiResponse({ status: 200, type: [ContextFileDto] })
   getFilesForContext(
     @Req() req: RequestWithUser,
@@ -101,7 +135,11 @@ export class UploadController {
     if (!CONTEXT_TYPES.includes(contextType as ContextType)) {
       throw new BadRequestException(`Invalid context type: ${contextType}`);
     }
-    return this.uploadService.getFilesForContext(req.user.id, contextType as ContextType, contextId);
+    return this.uploadService.getFilesForContext(
+      req.user.id,
+      contextType as ContextType,
+      contextId,
+    );
   }
 
   @Delete(':id')

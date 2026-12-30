@@ -65,11 +65,7 @@ export class NavRelayService {
   /** Resends a previous share as a new event so the car's increasing-id poll sees it. */
   async resend(slug: string, id: number): Promise<NavDestinationDto> {
     this.assertSlug(slug);
-    if (
-      !Number.isSafeInteger(id) ||
-      id <= 0 ||
-      id > MAX_DESTINATION_ID
-    ) {
+    if (!Number.isSafeInteger(id) || id <= 0 || id > MAX_DESTINATION_ID) {
       throw new BadRequestException(
         'Destination id must be a positive 32-bit integer',
       );

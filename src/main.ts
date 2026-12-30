@@ -11,7 +11,11 @@ import { Logger } from '@nestjs/common';
 import { join } from 'path';
 import { NestExpressApplication } from '@nestjs/platform-express';
 
-dotenv.config({ path: process.env.ENV_FILE ?? '.env', override: true, quiet: true });
+dotenv.config({
+  path: process.env.ENV_FILE ?? '.env',
+  override: true,
+  quiet: true,
+});
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);

@@ -9,9 +9,15 @@ import { SaleContractService } from './sale-contract.service';
 import { SaleContractRetentionService } from './sale-contract-retention.service';
 
 @Module({
-    imports: [PrismaModule, CryptoModule, StorageModule, SaleContractPdfModule, ExtractionModule],
-    controllers: [SaleContractController],
-    providers: [SaleContractService, SaleContractRetentionService],
-    exports: [SaleContractService],
+  imports: [
+    PrismaModule,
+    CryptoModule,
+    StorageModule,
+    SaleContractPdfModule,
+    ExtractionModule,
+  ],
+  controllers: [SaleContractController],
+  providers: [SaleContractService, SaleContractRetentionService],
+  exports: [SaleContractService],
 })
 export class SaleContractModule {}

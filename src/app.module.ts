@@ -34,8 +34,14 @@ import { BusinessAccessModule } from './modules/business-access/business-access.
 import { SupplierModule } from './modules/supplier/supplier.module';
 import { DriverAssignmentModule } from './modules/driver-assignment/driver-assignment.module';
 import { FleetCostModule } from './modules/fleet-cost/fleet-cost.module';
-import { ContextEnforcementInterceptor, RequestContextMiddleware } from './common/context';
-import { FeatureEnforcementInterceptor, FeaturesModule } from './common/features';
+import {
+  ContextEnforcementInterceptor,
+  RequestContextMiddleware,
+} from './common/context';
+import {
+  FeatureEnforcementInterceptor,
+  FeaturesModule,
+} from './common/features';
 import { LegalEnforcementInterceptor, LegalModule } from './modules/legal';
 import { AccountModule } from './modules/account/account.module';
 import { AiUsageModule } from './modules/ai-usage/ai-usage.module';
@@ -118,4 +124,3 @@ export class AppModule implements NestModule {
     consumer.apply(RequestContextMiddleware).forRoutes('{*splat}');
   }
 }
-

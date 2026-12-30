@@ -1,11 +1,14 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CarAccessService } from '../car-access/car-access.service';
 import { DeadlineOrderDto } from './dto/deadline-order.dto';
 
 @Injectable()
 export class CarDeadlineOrderService {
-  constructor(private readonly prisma: PrismaService, private readonly carAccess: CarAccessService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly carAccess: CarAccessService,
+  ) {}
 
   async getOrder(carId: number, userId: number): Promise<DeadlineOrderDto> {
     await this.assertCanSeeCar(carId, userId);
@@ -14,10 +17,18 @@ export class CarDeadlineOrderService {
       where: { car_id_user_id: { car_id: carId, user_id: userId } },
     });
 
-    return { car_id: carId, order: row?.item_keys ?? [], dismissed: row?.dismissed_keys ?? [] };
+    return {
+      car_id: carId,
+      order: row?.item_keys ?? [],
+      dismissed: row?.dismissed_keys ?? [],
+    };
   }
 
-  async setOrder(carId: number, userId: number, order: string[]): Promise<DeadlineOrderDto> {
+  async setOrder(
+    carId: number,
+    userId: number,
+    order: string[],
+  ): Promise<DeadlineOrderDto> {
     await this.assertCanSeeCar(carId, userId);
 
     const existing = await this.prisma.carDeadlineOrder.findUnique({
@@ -28,7 +39,9 @@ export class CarDeadlineOrderService {
     // An empty order with nothing dismissed means "no preferences at all" — delete
     // the row rather than storing empty arrays, so a reset leaves no stale state.
     if (!order.length && !dismissed.length) {
-      await this.prisma.carDeadlineOrder.deleteMany({ where: { car_id: carId, user_id: userId } });
+      await this.prisma.carDeadlineOrder.deleteMany({
+        where: { car_id: carId, user_id: userId },
+      });
       return { car_id: carId, order: [], dismissed: [] };
     }
 
@@ -41,10 +54,18 @@ export class CarDeadlineOrderService {
       update: { item_keys: deduped },
     });
 
-    return { car_id: carId, order: row.item_keys, dismissed: row.dismissed_keys };
+    return {
+      car_id: carId,
+      order: row.item_keys,
+      dismissed: row.dismissed_keys,
+    };
   }
 
-  async setDismissed(carId: number, userId: number, dismissed: string[]): Promise<DeadlineOrderDto> {
+  async setDismissed(
+    carId: number,
+    userId: number,
+    dismissed: string[],
+  ): Promise<DeadlineOrderDto> {
     await this.assertCanSeeCar(carId, userId);
 
     const existing = await this.prisma.carDeadlineOrder.findUnique({
@@ -53,7 +74,9 @@ export class CarDeadlineOrderService {
     const order = existing?.item_keys ?? [];
 
     if (!dismissed.length && !order.length) {
-      await this.prisma.carDeadlineOrder.deleteMany({ where: { car_id: carId, user_id: userId } });
+      await this.prisma.carDeadlineOrder.deleteMany({
+        where: { car_id: carId, user_id: userId },
+      });
       return { car_id: carId, order: [], dismissed: [] };
     }
 
@@ -61,11 +84,20 @@ export class CarDeadlineOrderService {
 
     const row = await this.prisma.carDeadlineOrder.upsert({
       where: { car_id_user_id: { car_id: carId, user_id: userId } },
-      create: { car_id: carId, user_id: userId, item_keys: [], dismissed_keys: deduped },
+      create: {
+        car_id: carId,
+        user_id: userId,
+        item_keys: [],
+        dismissed_keys: deduped,
+      },
       update: { dismissed_keys: deduped },
     });
 
-    return { car_id: carId, order: row.item_keys, dismissed: row.dismissed_keys };
+    return {
+      car_id: carId,
+      order: row.item_keys,
+      dismissed: row.dismissed_keys,
+    };
   }
 
   /**

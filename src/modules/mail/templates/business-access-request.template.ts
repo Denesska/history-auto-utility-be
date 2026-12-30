@@ -10,7 +10,17 @@ export interface BusinessAccessRequestedData {
   appUrl: string;
 }
 
-const TEXTS: Record<MailLang, { subject: string; greeting: string; intro: string; company: string; message: string; cta: string }> = {
+const TEXTS: Record<
+  MailLang,
+  {
+    subject: string;
+    greeting: string;
+    intro: string;
+    company: string;
+    message: string;
+    cta: string;
+  }
+> = {
   en: {
     subject: 'Business account request',
     greeting: 'Hello,',
@@ -38,7 +48,10 @@ const TEXTS: Record<MailLang, { subject: string; greeting: string; intro: string
 };
 
 /** Admin alert: someone asked to be allowed to create an organization. Sent in the recipient's language. */
-export function businessAccessRequestedEmail(lang: MailLang, data: BusinessAccessRequestedData): RenderedEmail {
+export function businessAccessRequestedEmail(
+  lang: MailLang,
+  data: BusinessAccessRequestedData,
+): RenderedEmail {
   const t = TEXTS[lang];
   return {
     subject: `${t.subject}: ${data.companyName}`,

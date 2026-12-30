@@ -9,16 +9,16 @@ import { ContractPartyDto } from './party.dto';
  * class of data, and the fact that it belongs to our own user changes nothing.
  */
 export class SaveUserIdentityDto {
-    @ApiProperty({ type: ContractPartyDto })
-    @ValidateNested()
-    @Type(() => ContractPartyDto)
-    readonly identity: ContractPartyDto;
+  @ApiProperty({ type: ContractPartyDto })
+  @ValidateNested()
+  @Type(() => ContractPartyDto)
+  readonly identity: ContractPartyDto;
 }
 
 export class UserIdentityDto {
-    @ApiPropertyOptional({ type: ContractPartyDto, nullable: true })
-    identity: ContractPartyDto | null;
+  @ApiPropertyOptional({ type: ContractPartyDto, nullable: true })
+  identity: ContractPartyDto | null;
 
-    @ApiPropertyOptional({ nullable: true })
-    updated_at: Date | null;
+  @ApiPropertyOptional({ nullable: true })
+  updated_at: Date | null;
 }

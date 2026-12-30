@@ -118,10 +118,13 @@ describe('NavRelayService history', () => {
     { label: 'zero', id: 0 },
     { label: 'above the database Int range', id: 2_147_483_648 },
     { label: 'unsafe integer', id: Number.MAX_SAFE_INTEGER + 1 },
-  ])('rejects $label destination ids before querying the database', async ({ id }) => {
-    await expect(service.resend(slug, id)).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
-    expect(prisma.navDestination.findFirst).not.toHaveBeenCalled();
-  });
+  ])(
+    'rejects $label destination ids before querying the database',
+    async ({ id }) => {
+      await expect(service.resend(slug, id)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(prisma.navDestination.findFirst).not.toHaveBeenCalled();
+    },
+  );
 });

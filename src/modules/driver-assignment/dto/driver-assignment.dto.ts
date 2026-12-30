@@ -34,7 +34,10 @@ export class DriverAssignmentDto {
   @ApiProperty()
   started_at: Date;
 
-  @ApiPropertyOptional({ nullable: true, description: 'Null = this is the car\'s current driver.' })
+  @ApiPropertyOptional({
+    nullable: true,
+    description: "Null = this is the car's current driver.",
+  })
   ended_at: Date | null;
 
   @ApiPropertyOptional({ nullable: true })
@@ -45,6 +48,9 @@ export class AssignableUserDto {
   @ApiProperty({ type: AssignmentUserDto })
   user: AssignmentUserDto;
 
-  @ApiProperty({ enum: OrganizationRole, example: OrganizationRole.FLEET_ADMIN })
+  @ApiProperty({
+    enum: OrganizationRole,
+    example: OrganizationRole.FLEET_ADMIN,
+  })
   role: OrganizationRole;
 }

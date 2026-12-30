@@ -29,7 +29,11 @@ import { RequestWithUser } from '../auth/express-request.interface';
 import { CarAccessService } from './car-access.service';
 import { InviteUserDto } from './dto/invite-user.dto';
 import { ChangeRoleDto } from './dto/change-role.dto';
-import { CarAccessDto, SharedCarDto, ShareUserSearchResultDto } from './dto/car-access.dto';
+import {
+  CarAccessDto,
+  SharedCarDto,
+  ShareUserSearchResultDto,
+} from './dto/car-access.dto';
 
 @Scope('personal')
 @Controller('car')
@@ -47,11 +51,20 @@ export class CarAccessController {
   }
 
   @Get('access/user-search')
-  @ApiOperation({ summary: 'Search registered users (name or email, min 3 chars) to share a car with' })
+  @ApiOperation({
+    summary:
+      'Search registered users (name or email, min 3 chars) to share a car with',
+  })
   @ApiQuery({ name: 'q', type: String })
   @ApiResponse({ status: 200, type: [ShareUserSearchResultDto] })
-  searchUsers(@Req() req: RequestWithUser, @Query('q') q: string): Promise<ShareUserSearchResultDto[]> {
-    return this.carAccessService.searchUsers(req.user.google_id, typeof q === 'string' ? q.slice(0, 100) : '');
+  searchUsers(
+    @Req() req: RequestWithUser,
+    @Query('q') q: string,
+  ): Promise<ShareUserSearchResultDto[]> {
+    return this.carAccessService.searchUsers(
+      req.user.google_id,
+      typeof q === 'string' ? q.slice(0, 100) : '',
+    );
   }
 
   @Get(':carId/access')
@@ -60,7 +73,9 @@ export class CarAccessController {
   @ApiOperation({ summary: 'List all users with access to a car' })
   @ApiParam({ name: 'carId', type: Number })
   @ApiResponse({ status: 200, type: [CarAccessDto] })
-  getAccessList(@Param('carId', ParseIntPipe) carId: number): Promise<CarAccessDto[]> {
+  getAccessList(
+    @Param('carId', ParseIntPipe) carId: number,
+  ): Promise<CarAccessDto[]> {
     return this.carAccessService.getAccessList(carId);
   }
 
@@ -102,7 +117,12 @@ export class CarAccessController {
     @Body() dto: ChangeRoleDto,
     @Req() req: RequestWithUser,
   ): Promise<CarAccessDto> {
-    return this.carAccessService.changeRole(carId, req.user.google_id, targetUserId, dto);
+    return this.carAccessService.changeRole(
+      carId,
+      req.user.google_id,
+      targetUserId,
+      dto,
+    );
   }
 
   @Delete(':carId/access/leave')
@@ -121,7 +141,7 @@ export class CarAccessController {
   @HttpCode(204)
   @UseGuards(CarAccessGuard)
   @RequiredCarRole(CarAccessRole.OWNER)
-  @ApiOperation({ summary: 'Remove a user\'s access to a car' })
+  @ApiOperation({ summary: "Remove a user's access to a car" })
   @ApiParam({ name: 'carId', type: Number })
   @ApiParam({ name: 'targetUserId', type: Number })
   @ApiResponse({ status: 204, description: 'Access removed' })
@@ -130,6 +150,10 @@ export class CarAccessController {
     @Param('targetUserId', ParseIntPipe) targetUserId: number,
     @Req() req: RequestWithUser,
   ): Promise<void> {
-    return this.carAccessService.removeAccess(carId, req.user.google_id, targetUserId);
+    return this.carAccessService.removeAccess(
+      carId,
+      req.user.google_id,
+      targetUserId,
+    );
   }
 }

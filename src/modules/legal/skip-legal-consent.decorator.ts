@@ -14,4 +14,5 @@ export const SKIP_LEGAL_CONSENT_METADATA_KEY = 'hau:legal:skip';
  * (`Reflector.getAllAndOverride` takes the first non-undefined value, handler
  * before class — same mechanism as `@Scope`/`@Feature`).
  */
-export const SkipLegalConsent = () => SetMetadata(SKIP_LEGAL_CONSENT_METADATA_KEY, true);
+export const SkipLegalConsent = () =>
+  SetMetadata(SKIP_LEGAL_CONSENT_METADATA_KEY, true);

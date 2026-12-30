@@ -1,4 +1,10 @@
-import { IsEnum, IsInt, IsOptional, IsString, IsBoolean } from 'class-validator';
+import {
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsBoolean,
+} from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { BlogCategory } from '../enum/blog-category.enum';

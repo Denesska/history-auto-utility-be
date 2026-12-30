@@ -7,7 +7,17 @@ import { PlanItemKey, ServiceCategory } from '@prisma/client';
  */
 
 export const OIL_VISCOSITIES = [
-  '0W-16', '0W-20', '0W-30', '0W-40', '5W-20', '5W-30', '5W-40', '10W-40', '10W-60', '15W-40', '20W-50',
+  '0W-16',
+  '0W-20',
+  '0W-30',
+  '0W-40',
+  '5W-20',
+  '5W-30',
+  '5W-40',
+  '10W-40',
+  '10W-60',
+  '15W-40',
+  '20W-50',
 ] as const;
 
 export type OilViscosity = (typeof OIL_VISCOSITIES)[number];
@@ -52,20 +62,36 @@ export interface PlanItemDefinition {
 }
 
 /** Items that apply to this car, in enum order, with their default intervals. Non-applicable items are omitted. */
-export function getPlanItemDefinitions(car: PlanItemCarInfo): PlanItemDefinition[] {
+export function getPlanItemDefinitions(
+  car: PlanItemCarInfo,
+): PlanItemDefinition[] {
   const electric = car.fuel_type === 'ELECTRIC';
   const diesel = car.fuel_type === 'DIESEL';
   const manual = car.transmission === 'MANUAL';
-  const rearDriven = car.drivetrain === 'REAR' || car.drivetrain === 'ALL_WHEEL';
+  const rearDriven =
+    car.drivetrain === 'REAR' || car.drivetrain === 'ALL_WHEEL';
 
   const defs: PlanItemDefinition[] = [];
-  const add = (key: PlanItemKey, km: number | null, months: number | null, oilChanges: number | null, trackedByDefault: boolean) =>
-    defs.push({ key, km, months, oilChanges, trackedByDefault });
+  const add = (
+    key: PlanItemKey,
+    km: number | null,
+    months: number | null,
+    oilChanges: number | null,
+    trackedByDefault: boolean,
+  ) => defs.push({ key, km, months, oilChanges, trackedByDefault });
 
-  if (!electric) add('ENGINE_OIL', engineOilKmFor(car.engine_oil_viscosity), 12, null, true);
+  if (!electric)
+    add('ENGINE_OIL', engineOilKmFor(car.engine_oil_viscosity), 12, null, true);
   if (!electric) add('AIR_FILTER', 30000, 24, null, true);
   add('CABIN_FILTER', 15000, 12, null, true);
-  if (!electric) add('FUEL_FILTER', diesel ? null : 60000, diesel ? 24 : 60, diesel ? 2 : null, diesel);
+  if (!electric)
+    add(
+      'FUEL_FILTER',
+      diesel ? null : 60000,
+      diesel ? 24 : 60,
+      diesel ? 2 : null,
+      diesel,
+    );
   add('GEARBOX_OIL', manual ? 80000 : 60000, 60, null, !electric);
   if (rearDriven) add('DIFFERENTIAL_OIL', 60000, 60, null, true);
   add('BRAKE_FLUID', null, 24, null, true);
@@ -104,13 +130,27 @@ export const PLAN_ITEM_TO_CATEGORY: Record<PlanItemKey, ServiceCategory> = {
 };
 
 /** Work items: pickable on a record but with no interval, so never on Plan bars, reminders or settings. */
-export const WORK_ITEM_KEYS: readonly PlanItemKey[] = ['BRAKE_PARTS', 'BATTERY', 'LIGHTS', 'SUSPENSION', 'ENGINE_REPAIR', 'BODYWORK', 'ELECTRICAL'];
+export const WORK_ITEM_KEYS: readonly PlanItemKey[] = [
+  'BRAKE_PARTS',
+  'BATTERY',
+  'LIGHTS',
+  'SUSPENSION',
+  'ENGINE_REPAIR',
+  'BODYWORK',
+  'ELECTRICAL',
+];
 
-const PLAN_ITEM_ORDER = (Object.keys(PLAN_ITEM_TO_CATEGORY) as PlanItemKey[]).filter(k => !WORK_ITEM_KEYS.includes(k));
+const PLAN_ITEM_ORDER = (
+  Object.keys(PLAN_ITEM_TO_CATEGORY) as PlanItemKey[]
+).filter((k) => !WORK_ITEM_KEYS.includes(k));
 
 /** First ticked PLAN item in enum order decides; work items only when no plan item is ticked; null when nothing is ticked. */
-export function deriveCategoryFromItems(items: readonly PlanItemKey[] | null | undefined): ServiceCategory | null {
+export function deriveCategoryFromItems(
+  items: readonly PlanItemKey[] | null | undefined,
+): ServiceCategory | null {
   if (!items?.length) return null;
-  const first = PLAN_ITEM_ORDER.find(k => items.includes(k)) ?? WORK_ITEM_KEYS.find(k => items.includes(k));
+  const first =
+    PLAN_ITEM_ORDER.find((k) => items.includes(k)) ??
+    WORK_ITEM_KEYS.find((k) => items.includes(k));
   return first ? PLAN_ITEM_TO_CATEGORY[first] : null;
 }

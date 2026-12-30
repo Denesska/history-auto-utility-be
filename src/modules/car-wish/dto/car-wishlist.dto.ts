@@ -5,9 +5,13 @@ import { CarWishDto } from './car-wish.dto';
 // the car, the items are ordered by `position`, so the client never has to
 // stitch two requests together to render the list.
 export class CarWishlistDto {
-    @ApiPropertyOptional({ nullable: true, example: 5000, description: 'Spending ceiling the budget line is drawn at, in RON.' })
-    budget: number | null;
+  @ApiPropertyOptional({
+    nullable: true,
+    example: 5000,
+    description: 'Spending ceiling the budget line is drawn at, in RON.',
+  })
+  budget: number | null;
 
-    @ApiProperty({ type: [CarWishDto] })
-    items: CarWishDto[];
+  @ApiProperty({ type: [CarWishDto] })
+  items: CarWishDto[];
 }

@@ -1,0 +1,58 @@
+name: Backend CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Verify backend source
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+      NODE_ENV: test
+      TZ: UTC
+      # Prisma validate/generate require configuration, not a live database.
+      # Use a nonfunctional loopback endpoint. Never inject real credentials.
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:1/hau_ci?schema=public
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Match the currently deployed backend runtime.
+          node-version: '22.23.3'
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Validate schema and generate Prisma client
+        id: prisma
+        run: |
+          npx --no-install prisma validate
+          npx --no-install prisma generate
+
+      - name: Lint (read-only)
+        run: npm run lint:ci
+
+      # Still report tests and build if lint fails; all failures block the job.
+      - name: Unit tests (mocked integrations)
+        if: ${{ !cancelled() && steps.prisma.outcome == 'success' }}
+        run: npm test -- --ci --runInBand
+
+      - name: Compile backend
+        if: ${{ !cancelled() && steps.prisma.outcome == 'success' }}
+        run: npm run build

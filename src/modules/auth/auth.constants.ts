@@ -9,7 +9,10 @@ export const MOBILE_ORIGINS = [
   'capacitor://localhost',
 ] as const;
 
-export const ALLOWED_LOGIN_ORIGINS = [...WEB_ORIGINS, ...MOBILE_ORIGINS] as const;
+export const ALLOWED_LOGIN_ORIGINS = [
+  ...WEB_ORIGINS,
+  ...MOBILE_ORIGINS,
+] as const;
 
 export function isMobileLoginOrigin(origin: string | undefined): boolean {
   return !!origin && (MOBILE_ORIGINS as readonly string[]).includes(origin);
@@ -26,7 +29,9 @@ export const IOS_APP_URL_SCHEME = 'ro.denhau.hau';
 // empty host, pathname /auth/token); Android (https://localhost), web and the
 // default FE base URL are returned untouched.
 export function mobileReturnBase(origin: string): string {
-  return origin === 'capacitor://localhost' ? `${IOS_APP_URL_SCHEME}://` : origin;
+  return origin === 'capacitor://localhost'
+    ? `${IOS_APP_URL_SCHEME}://`
+    : origin;
 }
 
 // Generic password assigned to every company-created account at creation and

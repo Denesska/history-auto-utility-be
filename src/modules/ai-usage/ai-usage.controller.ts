@@ -15,7 +15,9 @@ export class AiUsageController {
   // Quotas are per person, not per context.
   @Get('me')
   @Scope('any')
-  @ApiOperation({ summary: "Current user's AI usage against daily/monthly budgets" })
+  @ApiOperation({
+    summary: "Current user's AI usage against daily/monthly budgets",
+  })
   me(@Req() req: RequestWithUser): Promise<MyAiUsage> {
     return this.service.getMyUsage(req.user.id);
   }

@@ -42,7 +42,9 @@ export class CarAccessGuard implements CanActivate {
       throw new ForbiddenException('Missing user or car context');
     }
 
-    const user = await this.prisma.user.findUnique({ where: { google_id: googleId } });
+    const user = await this.prisma.user.findUnique({
+      where: { google_id: googleId },
+    });
     if (!user) throw new ForbiddenException('User not found');
 
     const car = await this.prisma.car.findUnique({ where: { id: carId } });
@@ -52,7 +54,9 @@ export class CarAccessGuard implements CanActivate {
     // fleet cars are never shared this way — business access comes from
     // membership / driver assignment (see CarAccessService.resolveUserRoleById).
     if (car.organization_id != null) {
-      throw new ForbiddenException('Organization cars cannot be shared personally');
+      throw new ForbiddenException(
+        'Organization cars cannot be shared personally',
+      );
     }
 
     // Car owner always has full access regardless of CarUserAccess table

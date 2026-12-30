@@ -5,10 +5,10 @@
  * when the vendor does not tell them.
  */
 export interface AiCallReport {
-    model: string;
-    inputTokens: number;
-    outputTokens: number;
-    status: 'ok' | 'error';
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  status: 'ok' | 'error';
 }
 
 export type AiCallReporter = (report: AiCallReport) => void;

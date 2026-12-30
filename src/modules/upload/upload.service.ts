@@ -9,8 +9,17 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { randomUUID as uuid } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
-import { StorageService, THUMB_WIDTHS, ThumbWidth } from '../storage/storage.service';
-import { MAX_THUMB_SOURCE_BYTES, THUMB_MIME_TYPES, ThumbSourceTooLargeError, ThumbnailService } from './thumbnail.service';
+import {
+  StorageService,
+  THUMB_WIDTHS,
+  ThumbWidth,
+} from '../storage/storage.service';
+import {
+  MAX_THUMB_SOURCE_BYTES,
+  THUMB_MIME_TYPES,
+  ThumbSourceTooLargeError,
+  ThumbnailService,
+} from './thumbnail.service';
 import { AttachmentMirrorService } from '../storage/attachment-mirror.service';
 import { CarAccessService } from '../car-access/car-access.service';
 import {
@@ -39,17 +48,31 @@ export class UploadService {
     private readonly mirror: AttachmentMirrorService,
     config: ConfigService,
   ) {
-    this.expiresIn = Number(config.get<string>('R2_SIGNED_URL_EXPIRY') ?? '3600');
+    this.expiresIn = Number(
+      config.get<string>('R2_SIGNED_URL_EXPIRY') ?? '3600',
+    );
   }
 
-  async requestUpload(userId: number, dto: RequestUploadDto): Promise<UploadResponseDto> {
+  async requestUpload(
+    userId: number,
+    dto: RequestUploadDto,
+  ): Promise<UploadResponseDto> {
     this.validateSize(dto.mimeType, dto.size);
     await this.assertContextAccess(userId, dto.contextType, dto.contextId);
 
     const safeFileName = this.sanitizeFileName(dto.originalFileName);
-    const fileKey = this.buildKey(userId, dto.contextType, dto.contextId, safeFileName);
+    const fileKey = this.buildKey(
+      userId,
+      dto.contextType,
+      dto.contextId,
+      safeFileName,
+    );
 
-    const uploadUrl = await this.storage.createPresignedPutUrl(fileKey, dto.mimeType, this.expiresIn);
+    const uploadUrl = await this.storage.createPresignedPutUrl(
+      fileKey,
+      dto.mimeType,
+      this.expiresIn,
+    );
 
     const record = await this.prisma.uploadedFile.create({
       data: {
@@ -67,7 +90,10 @@ export class UploadService {
     return { fileId: record.id, fileKey, uploadUrl, expiresIn: this.expiresIn };
   }
 
-  async confirmUpload(userId: number, fileId: number): Promise<ConfirmUploadResponseDto> {
+  async confirmUpload(
+    userId: number,
+    fileId: number,
+  ): Promise<ConfirmUploadResponseDto> {
     const record = await this.findOwnedRecord(userId, fileId);
 
     if (record.status === 'UPLOADED') {
@@ -79,7 +105,11 @@ export class UploadService {
     }
 
     // Checked again here: confirming is what links the file, and access may have changed since the request.
-    await this.assertContextAccess(userId, record.context_type as ContextType, record.context_id);
+    await this.assertContextAccess(
+      userId,
+      record.context_type as ContextType,
+      record.context_id,
+    );
 
     const now = new Date();
     const updated = await this.prisma.uploadedFile.update({
@@ -103,7 +133,8 @@ export class UploadService {
     await this.mirror.mirrorConfirmed(updated);
 
     // Lists show thumbnails, so have them ready before the first list is opened.
-    if (THUMB_MIME_TYPES.includes(updated.mime_type)) this.thumbnails.prewarm(updated.file_key);
+    if (THUMB_MIME_TYPES.includes(updated.mime_type))
+      this.thumbnails.prewarm(updated.file_key);
 
     return {
       fileId: updated.id,
@@ -112,7 +143,11 @@ export class UploadService {
     };
   }
 
-  async getReadUrl(userId: number, fileId: number, download = false): Promise<ReadUrlResponseDto> {
+  async getReadUrl(
+    userId: number,
+    fileId: number,
+    download = false,
+  ): Promise<ReadUrlResponseDto> {
     const record = await this.findReadableRecord(userId, fileId);
     const readUrl = await this.storage.createPresignedGetUrl(
       record.file_key,
@@ -126,20 +161,33 @@ export class UploadService {
    * Signed URL of the file's thumbnail (generated on first use). Same access rule as getReadUrl.
    * 415 for non-images, 413 when the original is too large to process.
    */
-  async getThumbUrl(userId: number, fileId: number, width: number): Promise<string> {
+  async getThumbUrl(
+    userId: number,
+    fileId: number,
+    width: number,
+  ): Promise<string> {
     const record = await this.findReadableRecord(userId, fileId);
     if (!THUMB_MIME_TYPES.includes(record.mime_type)) {
-      throw new UnsupportedMediaTypeException('Thumbnails are only available for images');
+      throw new UnsupportedMediaTypeException(
+        'Thumbnails are only available for images',
+      );
     }
     if (!(THUMB_WIDTHS as readonly number[]).includes(width)) {
-      throw new BadRequestException(`w must be one of ${THUMB_WIDTHS.join(', ')}`);
+      throw new BadRequestException(
+        `w must be one of ${THUMB_WIDTHS.join(', ')}`,
+      );
     }
     try {
-      const key = await this.thumbnails.ensureThumb(record.file_key, width as ThumbWidth);
+      const key = await this.thumbnails.ensureThumb(
+        record.file_key,
+        width as ThumbWidth,
+      );
       return await this.storage.createPresignedGetUrl(key, this.expiresIn);
     } catch (err) {
       if (err instanceof ThumbSourceTooLargeError) {
-        throw new PayloadTooLargeException(`Image larger than ${MAX_THUMB_SOURCE_BYTES / 1024 / 1024} MB`);
+        throw new PayloadTooLargeException(
+          `Image larger than ${MAX_THUMB_SOURCE_BYTES / 1024 / 1024} MB`,
+        );
       }
       throw err;
     }
@@ -153,7 +201,8 @@ export class UploadService {
   async createThumbUrlForKey(fileKey: string): Promise<string> {
     try {
       const key = `${fileKey}__w480.webp`;
-      if (await this.storage.objectExists(key)) return await this.storage.createPresignedGetUrl(key, this.expiresIn);
+      if (await this.storage.objectExists(key))
+        return await this.storage.createPresignedGetUrl(key, this.expiresIn);
       this.thumbnails.prewarm(fileKey);
     } catch {
       // fall through to the original
@@ -168,14 +217,25 @@ export class UploadService {
     return this.storage.createPresignedGetUrl(fileKey, this.expiresIn);
   }
 
-  async getFilesForContext(userId: number, contextType: ContextType, contextId: number): Promise<ContextFileDto[]> {
+  async getFilesForContext(
+    userId: number,
+    contextType: ContextType,
+    contextId: number,
+  ): Promise<ContextFileDto[]> {
     // Trip receipts / memory photos are shared with everyone who can open the trip, not only their uploader.
-    const sharedContext = this.isTripContext(contextType) && await this.canAccessContext(userId, contextType, contextId);
+    const sharedContext =
+      this.isTripContext(contextType) &&
+      (await this.canAccessContext(userId, contextType, contextId));
     const records = await this.prisma.uploadedFile.findMany({
-      where: { ...(sharedContext ? {} : { user_id: userId }), context_type: contextType, context_id: contextId, status: 'UPLOADED' },
+      where: {
+        ...(sharedContext ? {} : { user_id: userId }),
+        context_type: contextType,
+        context_id: contextId,
+        status: 'UPLOADED',
+      },
       orderBy: { created_at: 'asc' },
     });
-    return records.map(r => ({
+    return records.map((r) => ({
       fileId: r.id,
       fileKey: r.file_key,
       fileName: r.original_file_name,
@@ -204,7 +264,7 @@ export class UploadService {
     }
 
     await this.prisma.uploadedFile.updateMany({
-      where: { id: { in: [fileId, ...mirrors.map(m => m.id)] } },
+      where: { id: { in: [fileId, ...mirrors.map((m) => m.id)] } },
       data: { status: 'DELETED', deleted_at: new Date() },
     });
   }
@@ -216,12 +276,19 @@ export class UploadService {
    * follow their car's access rule, journal entries belong to their author. Without a context id
    * the upload is linked to nothing. Not Found for "no access" too, so ids can't be probed.
    */
-  private async assertContextAccess(userId: number, contextType: ContextType, contextId?: number | null): Promise<void> {
+  private async assertContextAccess(
+    userId: number,
+    contextType: ContextType,
+    contextId?: number | null,
+  ): Promise<void> {
     if (contextId == null) return;
     const notFound = () => new NotFoundException('Upload target not found');
 
     if (contextType === 'journal') {
-      const entry = await this.prisma.blogEntry.findFirst({ where: { id: contextId, user_id: userId }, select: { id: true } });
+      const entry = await this.prisma.blogEntry.findFirst({
+        where: { id: contextId, user_id: userId },
+        select: { id: true },
+      });
       if (!entry) throw notFound();
       return;
     }
@@ -231,15 +298,38 @@ export class UploadService {
     if (contextType === 'car') {
       carId = contextId;
     } else if (contextType === 'document') {
-      carId = (await this.prisma.document.findUnique({ where: { id: contextId }, select: { car_id: true } }))?.car_id;
-    } else if (contextType === 'maintenance' || contextType === 'maintenance_invoice') {
-      carId = (await this.prisma.maintenanceRecord.findUnique({ where: { id: contextId }, select: { car_id: true } }))?.car_id;
+      carId = (
+        await this.prisma.document.findUnique({
+          where: { id: contextId },
+          select: { car_id: true },
+        })
+      )?.car_id;
+    } else if (
+      contextType === 'maintenance' ||
+      contextType === 'maintenance_invoice'
+    ) {
+      carId = (
+        await this.prisma.maintenanceRecord.findUnique({
+          where: { id: contextId },
+          select: { car_id: true },
+        })
+      )?.car_id;
     } else if (contextType === 'trip_expense') {
-      const trip = (await this.prisma.tripExpense.findUnique({ where: { id: contextId }, select: { trip: { select: { id: true, car_id: true } } } }))?.trip;
+      const trip = (
+        await this.prisma.tripExpense.findUnique({
+          where: { id: contextId },
+          select: { trip: { select: { id: true, car_id: true } } },
+        })
+      )?.trip;
       carId = trip?.car_id;
       tripId = trip?.id;
     } else if (contextType === 'trip_moment') {
-      const trip = (await this.prisma.tripMoment.findUnique({ where: { id: contextId }, select: { trip: { select: { id: true, car_id: true } } } }))?.trip;
+      const trip = (
+        await this.prisma.tripMoment.findUnique({
+          where: { id: contextId },
+          select: { trip: { select: { id: true, car_id: true } } },
+        })
+      )?.trip;
       carId = trip?.car_id;
       tripId = trip?.id;
     }
@@ -250,8 +340,16 @@ export class UploadService {
       await this.carAccess.assertHasAccess(carId, userId);
     } catch {
       // Trip contexts are also open to users the trip was shared with (accepted TripUserAccess), without car access.
-      const shared = tripId != null
-        && await this.prisma.tripUserAccess.findFirst({ where: { trip_id: tripId, user_id: userId, accepted_at: { not: null } }, select: { id: true } });
+      const shared =
+        tripId != null &&
+        (await this.prisma.tripUserAccess.findFirst({
+          where: {
+            trip_id: tripId,
+            user_id: userId,
+            accepted_at: { not: null },
+          },
+          select: { id: true },
+        }));
       if (!shared) throw notFound();
     }
   }
@@ -260,7 +358,11 @@ export class UploadService {
     return contextType === 'trip_expense' || contextType === 'trip_moment';
   }
 
-  private async canAccessContext(userId: number, contextType: ContextType, contextId: number): Promise<boolean> {
+  private async canAccessContext(
+    userId: number,
+    contextType: ContextType,
+    contextId: number,
+  ): Promise<boolean> {
     try {
       await this.assertContextAccess(userId, contextType, contextId);
       return true;
@@ -271,20 +373,31 @@ export class UploadService {
 
   /** Own file, or (trip receipts/memory photos only) a file of a trip the user can open. Deleting stays owner-only. */
   private async findReadableRecord(userId: number, fileId: number) {
-    const record = await this.prisma.uploadedFile.findUnique({ where: { id: fileId } });
-    if (!record || record.status === 'DELETED') throw new NotFoundException('File not found');
+    const record = await this.prisma.uploadedFile.findUnique({
+      where: { id: fileId },
+    });
+    if (!record || record.status === 'DELETED')
+      throw new NotFoundException('File not found');
     if (record.user_id === userId) return record;
     const contextType = record.context_type as ContextType;
-    if (record.context_id != null && this.isTripContext(contextType) && await this.canAccessContext(userId, contextType, record.context_id)) {
+    if (
+      record.context_id != null &&
+      this.isTripContext(contextType) &&
+      (await this.canAccessContext(userId, contextType, record.context_id))
+    ) {
       return record;
     }
     throw new ForbiddenException('Access denied');
   }
 
   private async findOwnedRecord(userId: number, fileId: number) {
-    const record = await this.prisma.uploadedFile.findUnique({ where: { id: fileId } });
-    if (!record || record.status === 'DELETED') throw new NotFoundException('File not found');
-    if (record.user_id !== userId) throw new ForbiddenException('Access denied');
+    const record = await this.prisma.uploadedFile.findUnique({
+      where: { id: fileId },
+    });
+    if (!record || record.status === 'DELETED')
+      throw new NotFoundException('File not found');
+    if (record.user_id !== userId)
+      throw new ForbiddenException('Access denied');
     return record;
   }
 
@@ -292,10 +405,13 @@ export class UploadService {
     if (!ALLOWED_MIME_TYPES.includes(mimeType as any)) {
       throw new BadRequestException(`Unsupported MIME type: ${mimeType}`);
     }
-    const maxSize = mimeType === 'application/pdf' ? MAX_PDF_SIZE : MAX_IMAGE_SIZE;
+    const maxSize =
+      mimeType === 'application/pdf' ? MAX_PDF_SIZE : MAX_IMAGE_SIZE;
     if (size > maxSize) {
       const mb = (maxSize / 1024 / 1024).toFixed(0);
-      throw new BadRequestException(`File exceeds maximum allowed size of ${mb} MB`);
+      throw new BadRequestException(
+        `File exceeds maximum allowed size of ${mb} MB`,
+      );
     }
   }
 
@@ -307,7 +423,12 @@ export class UploadService {
       .slice(0, 100);
   }
 
-  private buildKey(userId: number, contextType: ContextType, contextId: number | undefined, safeFileName: string): string {
+  private buildKey(
+    userId: number,
+    contextType: ContextType,
+    contextId: number | undefined,
+    safeFileName: string,
+  ): string {
     const segment = contextId != null ? contextId.toString() : 'unassigned';
     return `users/${userId}/${contextType}/${segment}/${uuid()}-${safeFileName}`;
   }

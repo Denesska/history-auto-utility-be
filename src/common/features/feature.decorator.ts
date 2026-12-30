@@ -8,7 +8,8 @@ export const FEATURE_METADATA_KEY = 'hau:feature';
  * FeatureEnforcementInterceptor (403 FEATURE_DISABLED) for business sessions
  * whose organization has the feature switched off. Not mandatory (yet).
  */
-export const Feature = (key: FeatureKey) => SetMetadata(FEATURE_METADATA_KEY, key);
+export const Feature = (key: FeatureKey) =>
+  SetMetadata(FEATURE_METADATA_KEY, key);
 
 /**
  * Handler-level escape from a class-level `@Feature(key)`: marks this one route as

@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PutProfileDto } from './dto/put-profile.dto';
@@ -31,7 +36,9 @@ export class CockpitProfileService {
   /** The stored profile for [slug], or `{}` when nothing has been saved on this channel yet. */
   async get(slug: string): Promise<CockpitProfileDto> {
     this.assertSlug(slug);
-    const row = await this.prisma.cockpitProfile.findUnique({ where: { slug } });
+    const row = await this.prisma.cockpitProfile.findUnique({
+      where: { slug },
+    });
     return row ? (row.payload as CockpitProfileDto) : {};
   }
 
@@ -45,7 +52,9 @@ export class CockpitProfileService {
       throw new BadRequestException('Profile too large');
     }
 
-    const existing = await this.prisma.cockpitProfile.findUnique({ where: { slug } });
+    const existing = await this.prisma.cockpitProfile.findUnique({
+      where: { slug },
+    });
     if (existing && body.revision < existing.revision) {
       // Not an error on the car's part — it means another device got there first. The car answers
       // a rejected push by pulling, which is how it catches up.
@@ -59,7 +68,9 @@ export class CockpitProfileService {
       create: { slug, revision: body.revision, payload },
       update: { revision: body.revision, payload },
     });
-    this.logger.log(`profile ${slug.slice(0, 4)}… saved at revision ${row.revision}`);
+    this.logger.log(
+      `profile ${slug.slice(0, 4)}… saved at revision ${row.revision}`,
+    );
     return row.payload as CockpitProfileDto;
   }
 

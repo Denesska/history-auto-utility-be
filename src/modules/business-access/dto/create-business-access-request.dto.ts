@@ -8,7 +8,9 @@ export class CreateBusinessAccessRequestDto {
   @MaxLength(120)
   company_name: string;
 
-  @ApiPropertyOptional({ example: 'We manage a fleet of 12 vans in Bucharest.' })
+  @ApiPropertyOptional({
+    example: 'We manage a fleet of 12 vans in Bucharest.',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(1000)

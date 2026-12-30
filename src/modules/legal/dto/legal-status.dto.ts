@@ -5,10 +5,16 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
  * `POST /legal/accept` and folded into `GET /auth/me` (`legal` field).
  */
 export class LegalStatusDto {
-  @ApiProperty({ example: '2026-10-10', description: 'Current terms version (CURRENT_TERMS_VERSION).' })
+  @ApiProperty({
+    example: '2026-10-10',
+    description: 'Current terms version (CURRENT_TERMS_VERSION).',
+  })
   termsVersion: string;
 
-  @ApiProperty({ example: '2026-10-10', description: 'Current privacy policy version (CURRENT_PRIVACY_VERSION).' })
+  @ApiProperty({
+    example: '2026-10-10',
+    description: 'Current privacy policy version (CURRENT_PRIVACY_VERSION).',
+  })
   privacyVersion: string;
 
   @ApiPropertyOptional({ nullable: true })
@@ -20,6 +26,9 @@ export class LegalStatusDto {
   @ApiPropertyOptional({ nullable: true })
   acceptedAt: string | null;
 
-  @ApiProperty({ description: 'True unless the accepted terms AND privacy versions both equal the current ones.' })
+  @ApiProperty({
+    description:
+      'True unless the accepted terms AND privacy versions both equal the current ones.',
+  })
   needsAcceptance: boolean;
 }
