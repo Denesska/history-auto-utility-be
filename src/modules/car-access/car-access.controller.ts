@@ -31,6 +31,7 @@ import { InviteUserDto } from './dto/invite-user.dto';
 import { ChangeRoleDto } from './dto/change-role.dto';
 import {
   CarAccessDto,
+  CarInvitationDto,
   SharedCarDto,
   ShareUserSearchResultDto,
 } from './dto/car-access.dto';
@@ -91,6 +92,21 @@ export class CarAccessController {
     @Req() req: RequestWithUser,
   ): Promise<CarAccessDto> {
     return this.carAccessService.inviteUser(carId, req.user.google_id, dto);
+  }
+
+  // No CarAccessGuard: it rejects pending invitees, which is who this is for.
+  @Get(':carId/access/invitation')
+  @ApiOperation({ summary: "The caller's pending invitation to a car" })
+  @ApiParam({ name: 'carId', type: Number })
+  @ApiResponse({ status: 200, type: CarInvitationDto })
+  getPendingInvitation(
+    @Param('carId', ParseIntPipe) carId: number,
+    @Req() req: RequestWithUser,
+  ): Promise<CarInvitationDto> {
+    return this.carAccessService.getPendingInvitation(
+      carId,
+      req.user.google_id,
+    );
   }
 
   @Post(':carId/access/accept')
