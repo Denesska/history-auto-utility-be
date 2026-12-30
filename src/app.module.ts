@@ -49,6 +49,7 @@ import { TripModule } from './modules/trip/trip.module';
 import { TripReceiptModule } from './modules/trip-receipt/trip-receipt.module';
 import { TripStoryModule } from './modules/trip-story/trip-story.module';
 import { GeoModule } from './modules/geo/geo.module';
+import { HealthModule } from './modules/health/health.module';
 
 @Module({
   imports: [
@@ -68,6 +69,7 @@ import { GeoModule } from './modules/geo/geo.module';
     SaleContractModule,
     BlogModule,
     AppVersionModule,
+    HealthModule,
     UploadModule,
     UserSettingsModule,
     BootstrapModule,

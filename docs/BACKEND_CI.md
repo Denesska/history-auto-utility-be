@@ -38,3 +38,22 @@ Before making this check required on a protected branch, verify its hosted
 run, address any pre-existing lint debt, and configure the branch protection
 or ruleset. This is intentionally separate from deployment, DB migration,
 backup, and service-account provisioning.
+
+## Release readiness
+
+`GET /api/health/ready` is public and uncached. It returns HTTP 200 with
+`{"status":"ok"}` only after a read-only `SELECT 1` succeeds; database errors
+return HTTP 503 with `{"status":"unavailable"}`. It does not expose database
+configuration, schema, user data or driver errors. Use a short client timeout
+and bounded retries; a timeout or non-200 is a failed readiness check.
+
+Check readiness on the intended backend instance and separately compare
+`GET /api/version` with the expected release version. A successful readiness
+probe proves connectivity, not migration correctness, app-version policy or
+scheduler state. Keep the existing app-update endpoints separate.
+
+Avoid launching a second full backend instance against production merely to
+probe readiness: the application enables its scheduled jobs on startup. A
+release must avoid simultaneously running old and new scheduler-enabled
+instances unless scheduler ownership has an explicit, validated singleton
+mechanism. This change does not alter scheduler or deployment behavior.
