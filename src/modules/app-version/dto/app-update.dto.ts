@@ -1,6 +1,21 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
-import { NATIVE_PLATFORMS, NativePlatform, UpdateStatus } from '../app-version.util';
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
+import {
+  NATIVE_PLATFORMS,
+  NativePlatform,
+  UpdateStatus,
+} from '../app-version.util';
 
 const VERSION_RE = /^[0-9A-Za-z.+-]{1,20}$/;
 const MAX_BUILD = 999_999_999;
@@ -45,7 +60,11 @@ export class AppCheckResultDto {
   @ApiProperty({ nullable: true })
   latestBuild: number | null;
 
-  @ApiProperty({ nullable: true, description: 'Last admin "remind again" for this user; overrides an older "Later"' })
+  @ApiProperty({
+    nullable: true,
+    description:
+      'Last admin "remind again" for this user; overrides an older "Later"',
+  })
   remindAt: string | null;
 }
 
@@ -76,7 +95,7 @@ export class UpdateAppReleaseDto {
 
 export class RemindUpdateDto {
   @ApiPropertyOptional({ description: 'Remind this user only' })
-  @ValidateIf(o => !o.all)
+  @ValidateIf((o) => !o.all)
   @IsInt()
   userId?: number;
 

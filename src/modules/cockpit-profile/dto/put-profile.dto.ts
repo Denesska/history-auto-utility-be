@@ -6,7 +6,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
  * stored verbatim and never read here, so a new setting on the car needs no change on the server.
  */
 export class PutProfileDto {
-  @ApiProperty({ example: 1, description: 'Snapshot format version written by the car.' })
+  @ApiProperty({
+    example: 1,
+    description: 'Snapshot format version written by the car.',
+  })
   @IsInt()
   @Min(1)
   readonly version: number;
@@ -21,17 +24,26 @@ export class PutProfileDto {
   @Min(0)
   readonly revision: number;
 
-  @ApiPropertyOptional({ example: 1721400000, description: 'Unix seconds, from the head unit clock.' })
+  @ApiPropertyOptional({
+    example: 1721400000,
+    description: 'Unix seconds, from the head unit clock.',
+  })
   @IsOptional()
   @IsInt()
   @Min(0)
   readonly updatedAt?: number;
 
-  @ApiProperty({ description: 'SharedPreferences files, keyed by name. Opaque to the server.' })
+  @ApiProperty({
+    description:
+      'SharedPreferences files, keyed by name. Opaque to the server.',
+  })
   @IsObject()
   readonly prefs: Record<string, unknown>;
 
-  @ApiProperty({ description: 'Data files (favourites, speed dial) as raw text. Opaque to the server.' })
+  @ApiProperty({
+    description:
+      'Data files (favourites, speed dial) as raw text. Opaque to the server.',
+  })
   @IsObject()
   readonly files: Record<string, string>;
 }

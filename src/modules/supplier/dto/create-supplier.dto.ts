@@ -1,4 +1,11 @@
-import { IsString, IsOptional, IsEnum, IsInt, IsEmail, MinLength } from 'class-validator';
+import {
+  IsString,
+  IsOptional,
+  IsEnum,
+  IsInt,
+  IsEmail,
+  MinLength,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { SupplierType } from '@prisma/client';
 
@@ -40,7 +47,8 @@ export class CreateSupplierDto {
 
   @ApiPropertyOptional({
     example: 1,
-    description: 'Share this supplier with a fleet organization instead of keeping it personal. Must be an organization the caller is an accepted member of.',
+    description:
+      'Share this supplier with a fleet organization instead of keeping it personal. Must be an organization the caller is an accepted member of.',
   })
   @IsOptional()
   @IsInt()

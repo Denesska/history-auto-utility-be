@@ -23,6 +23,9 @@ export class BusinessAccessStatusDto {
   @ApiProperty()
   canCreateOrganization: boolean;
 
-  @ApiPropertyOptional({ type: BusinessAccessRequestSummaryDto, nullable: true })
+  @ApiPropertyOptional({
+    type: BusinessAccessRequestSummaryDto,
+    nullable: true,
+  })
   request: BusinessAccessRequestSummaryDto | null;
 }

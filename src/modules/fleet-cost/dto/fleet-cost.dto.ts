@@ -54,6 +54,9 @@ export class FleetCostDashboardDto {
   @ApiProperty({ type: [FleetCostByMonthDto] })
   byMonth: FleetCostByMonthDto[];
 
-  @ApiProperty({ type: [FleetCostByCarDto], description: 'Sorted by total cost, highest first.' })
+  @ApiProperty({
+    type: [FleetCostByCarDto],
+    description: 'Sorted by total cost, highest first.',
+  })
   byCar: FleetCostByCarDto[];
 }

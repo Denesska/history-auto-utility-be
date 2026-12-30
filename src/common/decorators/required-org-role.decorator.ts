@@ -13,4 +13,5 @@ export const REQUIRED_ORG_ROLE_KEY = 'requiredOrgRole';
  * invited") aren't expressible here and live as inline checks in
  * `OrganizationService` instead. See OrganizationGuard.
  */
-export const RequiredOrgRole = (role: OrganizationRole) => SetMetadata(REQUIRED_ORG_ROLE_KEY, role);
+export const RequiredOrgRole = (role: OrganizationRole) =>
+  SetMetadata(REQUIRED_ORG_ROLE_KEY, role);

@@ -26,7 +26,10 @@ export class SupplierService {
     return { user_id: userId, organization_id: null };
   }
 
-  async createSupplier(data: CreateSupplierDto, userId: number): Promise<SupplierDto> {
+  async createSupplier(
+    data: CreateSupplierDto,
+    userId: number,
+  ): Promise<SupplierDto> {
     // The context decides where the supplier lives; a client-sent organization_id is ignored.
     const ctx = getRequestSessionContext();
     const organizationId = ctx?.type === 'business' ? ctx.orgId : null;
@@ -52,24 +55,32 @@ export class SupplierService {
       where: this.contextWhere(userId),
       orderBy: { name: 'asc' },
     });
-    return suppliers.map(s => this.toDto(s));
+    return suppliers.map((s) => this.toDto(s));
   }
 
   async getSupplier(id: number, userId: number): Promise<SupplierDto> {
     const supplier = await this.prisma.supplier.findUnique({ where: { id } });
-    if (!supplier || !this.canAccess(supplier, userId)) throw new NotFoundException('Supplier not found');
+    if (!supplier || !this.canAccess(supplier, userId))
+      throw new NotFoundException('Supplier not found');
     return this.toDto(supplier);
   }
 
-  async updateSupplier(id: number, data: UpdateSupplierDto, userId: number): Promise<SupplierDto> {
+  async updateSupplier(
+    id: number,
+    data: UpdateSupplierDto,
+    userId: number,
+  ): Promise<SupplierDto> {
     const existing = await this.prisma.supplier.findUnique({ where: { id } });
-    if (!existing || !this.canAccess(existing, userId)) throw new NotFoundException('Supplier not found');
+    if (!existing || !this.canAccess(existing, userId))
+      throw new NotFoundException('Supplier not found');
     const supplier = await this.prisma.supplier.update({
       where: { id },
       data: {
         ...(data.name !== undefined && { name: data.name }),
         ...(data.type !== undefined && { type: data.type }),
-        ...(data.contact_name !== undefined && { contact_name: data.contact_name }),
+        ...(data.contact_name !== undefined && {
+          contact_name: data.contact_name,
+        }),
         ...(data.phone !== undefined && { phone: data.phone }),
         ...(data.email !== undefined && { email: data.email }),
         ...(data.address !== undefined && { address: data.address }),
@@ -82,7 +93,8 @@ export class SupplierService {
 
   async deleteSupplier(id: number, userId: number): Promise<SupplierDto> {
     const existing = await this.prisma.supplier.findUnique({ where: { id } });
-    if (!existing || !this.canAccess(existing, userId)) throw new NotFoundException('Supplier not found');
+    if (!existing || !this.canAccess(existing, userId))
+      throw new NotFoundException('Supplier not found');
     const supplier = await this.prisma.supplier.delete({ where: { id } });
     return this.toDto(supplier);
   }
@@ -93,7 +105,10 @@ export class SupplierService {
    * ignored (`undefined` = leave as is / null on create); in business it is
    * validated against the active organization.
    */
-  async resolveLinkedSupplierId(supplierId: number | null | undefined, userId: number): Promise<number | null | undefined> {
+  async resolveLinkedSupplierId(
+    supplierId: number | null | undefined,
+    userId: number,
+  ): Promise<number | null | undefined> {
     if (getRequestSessionContext()?.type !== 'business') return undefined;
     if (supplierId != null) await this.assertAccessible(supplierId, userId);
     return supplierId;
@@ -101,14 +116,21 @@ export class SupplierService {
 
   /** Used by document/maintenance-record services before linking a `supplier_id` to one of their records. */
   async assertAccessible(supplierId: number, userId: number): Promise<void> {
-    const supplier = await this.prisma.supplier.findUnique({ where: { id: supplierId } });
-    if (!supplier || !this.canAccess(supplier, userId)) throw new NotFoundException('Supplier not found');
+    const supplier = await this.prisma.supplier.findUnique({
+      where: { id: supplierId },
+    });
+    if (!supplier || !this.canAccess(supplier, userId))
+      throw new NotFoundException('Supplier not found');
   }
 
   /** A supplier is reachable only from the context it belongs to. Membership is already verified per request by the context interceptor. */
   private canAccess(supplier: Supplier, userId: number): boolean {
     const ctx = getRequestSessionContext();
-    if (ctx?.type === 'business') return supplier.organization_id !== null && supplier.organization_id === ctx.orgId;
+    if (ctx?.type === 'business')
+      return (
+        supplier.organization_id !== null &&
+        supplier.organization_id === ctx.orgId
+      );
     return supplier.user_id === userId && supplier.organization_id === null;
   }
 

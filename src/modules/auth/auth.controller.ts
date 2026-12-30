@@ -68,7 +68,9 @@ export class AuthController {
   @Get('google')
   @Scope('any')
   @UseGuards(GoogleAuthGuard)
-  @ApiOperation({ summary: 'Initiate Google OAuth login (?context=personal|business)' })
+  @ApiOperation({
+    summary: 'Initiate Google OAuth login (?context=personal|business)',
+  })
   async login(): Promise<void> {
     // Passport redirects to Google — this handler never executes
   }
@@ -77,10 +79,18 @@ export class AuthController {
   @Scope('any')
   @UseGuards(AuthGuard('google'))
   @ApiOperation({ summary: 'Handle Google OAuth callback' })
-  @ApiResponse({ status: 302, description: 'Authenticated and redirected to frontend.' })
+  @ApiResponse({
+    status: 302,
+    description: 'Authenticated and redirected to frontend.',
+  })
   @ApiResponse({ status: 401, description: 'Google authentication failed.' })
   async googleAuthRedirect(@Req() req, @Res() res: Response): Promise<void> {
-    await this.issueSessionAndRedirect(req.user, req.cookies?.login_ctx === 'business' ? 'business' : 'personal', req, res);
+    await this.issueSessionAndRedirect(
+      req.user,
+      req.cookies?.login_ctx === 'business' ? 'business' : 'personal',
+      req,
+      res,
+    );
   }
 
   // Dev-only shortcut that skips Google entirely: logs in as a fixed
@@ -89,21 +99,35 @@ export class AuthController {
   // on test/prod, even if DEV_AUTH_BYPASS were mistakenly set there.
   @Get('dev-login')
   @Scope('any')
-  @ApiOperation({ summary: '[dev only] Log in as the dev-bypass user, no Google OAuth' })
+  @ApiOperation({
+    summary: '[dev only] Log in as the dev-bypass user, no Google OAuth',
+  })
   async devLogin(@Req() req, @Res() res: Response): Promise<void> {
-    const isProdEnv = this.configService.get<string>('NODE_ENV') === 'production';
-    const bypassEnabled = this.configService.get<string>('DEV_AUTH_BYPASS') === 'true';
+    const isProdEnv =
+      this.configService.get<string>('NODE_ENV') === 'production';
+    const bypassEnabled =
+      this.configService.get<string>('DEV_AUTH_BYPASS') === 'true';
 
     if (isProdEnv || !bypassEnabled) {
       throw new NotFoundException();
     }
 
     const user = await this.authService.upsertDevBypassUser();
-    await this.issueSessionAndRedirect(user, req.query?.context === 'business' ? 'business' : 'personal', req, res);
+    await this.issueSessionAndRedirect(
+      user,
+      req.query?.context === 'business' ? 'business' : 'personal',
+      req,
+      res,
+    );
   }
 
   private async issueSessionAndRedirect(
-    user: { id?: number; google_id: string; email: string; is_company_managed?: boolean },
+    user: {
+      id?: number;
+      google_id: string;
+      email: string;
+      is_company_managed?: boolean;
+    },
     contextType: 'personal' | 'business',
     req,
     res: Response,
@@ -111,10 +135,14 @@ export class AuthController {
     res.clearCookie('access_token', this.cookieConfig);
     res.clearCookie('login_ctx', { path: '/' });
 
-    const defaultFeBaseUrl = this.configService.get<string>('FE_BASE_URL', 'http://localhost:4200');
+    const defaultFeBaseUrl = this.configService.get<string>(
+      'FE_BASE_URL',
+      'http://localhost:4200',
+    );
     const loginOrigin = req.cookies?.login_origin as string | undefined;
     const feBaseUrl =
-      loginOrigin && (ALLOWED_LOGIN_ORIGINS as readonly string[]).includes(loginOrigin)
+      loginOrigin &&
+      (ALLOWED_LOGIN_ORIGINS as readonly string[]).includes(loginOrigin)
         ? loginOrigin
         : defaultFeBaseUrl;
 
@@ -123,19 +151,28 @@ export class AuthController {
     // Company-managed accounts never get a personal environment. Reported to
     // the frontend as a query param on the login page (no tokens issued).
     if (contextType === 'personal' && user.is_company_managed) {
-      res.redirect(`${mobileReturnBase(feBaseUrl)}/auth/login?error=company_account_personal_login`);
+      res.redirect(
+        `${mobileReturnBase(feBaseUrl)}/auth/login?error=company_account_personal_login`,
+      );
       return;
     }
 
     const ctx: SessionContext =
-      contextType === 'business' ? await this.authService.resolveBusinessContext(user.id) : { type: 'personal' };
+      contextType === 'business'
+        ? await this.authService.resolveBusinessContext(user.id)
+        : { type: 'personal' };
     const accessToken = this.authService.generateAccessToken(user, ctx);
-    const refreshToken = this.authService.generateRefreshToken(user.google_id, ctx);
+    const refreshToken = this.authService.generateRefreshToken(
+      user.google_id,
+      ctx,
+    );
     await this.authService.saveRefreshToken(user.google_id, refreshToken);
     res.cookie('access_token', accessToken, this.cookieConfig);
 
     if (isMobileLoginOrigin(loginOrigin)) {
-      res.redirect(`${mobileReturnBase(feBaseUrl)}/auth/token?token=${encodeURIComponent(accessToken)}`);
+      res.redirect(
+        `${mobileReturnBase(feBaseUrl)}/auth/token?token=${encodeURIComponent(accessToken)}`,
+      );
       return;
     }
 
@@ -151,32 +188,61 @@ export class AuthController {
   @Post('local-login')
   @Scope('any')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Log in with a company-issued username/password account' })
-  @ApiResponse({ status: 200, description: 'Authenticated; access token issued.' })
-  @ApiResponse({ status: 401, description: 'Invalid credentials or disabled account.' })
-  @ApiResponse({ status: 403, description: 'LOCAL_LOGIN_BUSINESS_ONLY: context "personal" requested.' })
+  @ApiOperation({
+    summary: 'Log in with a company-issued username/password account',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Authenticated; access token issued.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Invalid credentials or disabled account.',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'LOCAL_LOGIN_BUSINESS_ONLY: context "personal" requested.',
+  })
   async localLogin(
     @Body() dto: LocalLoginDto,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<{ accessToken: string; mustChangePassword: boolean; ctx: SessionContext; enabled_features: string[] }> {
+  ): Promise<{
+    accessToken: string;
+    mustChangePassword: boolean;
+    ctx: SessionContext;
+    enabled_features: string[];
+  }> {
     if (dto.context === 'personal') {
       throw new ForbiddenException({
         statusCode: 403,
         code: 'LOCAL_LOGIN_BUSINESS_ONLY',
-        message: 'Username/password login is only available for business accounts',
+        message:
+          'Username/password login is only available for business accounts',
       });
     }
 
-    const { user, organizationId } = await this.authService.validateLocalLoginInput(dto);
+    const { user, organizationId } =
+      await this.authService.validateLocalLoginInput(dto);
 
     res.clearCookie('access_token', this.cookieConfig);
-    const ctx = await this.authService.resolveBusinessContext(user.id, organizationId);
+    const ctx = await this.authService.resolveBusinessContext(
+      user.id,
+      organizationId,
+    );
     const accessToken = this.authService.generateAccessToken(user, ctx);
-    const refreshToken = this.authService.generateRefreshToken(user.google_id, ctx);
+    const refreshToken = this.authService.generateRefreshToken(
+      user.google_id,
+      ctx,
+    );
     await this.authService.saveRefreshToken(user.google_id, refreshToken);
     res.cookie('access_token', accessToken, this.cookieConfig);
 
-    return { accessToken, mustChangePassword: user.must_change_password, ctx, enabled_features: await this.featureAccess.enabledFeatures(ctx) };
+    return {
+      accessToken,
+      mustChangePassword: user.must_change_password,
+      ctx,
+      enabled_features: await this.featureAccess.enabledFeatures(ctx),
+    };
   }
 
   // Picks/switches the active organization of a BUSINESS session. Allowed
@@ -185,51 +251,88 @@ export class AuthController {
   @Scope('business', { allowNoOrg: true })
   @UseGuards(JwtAuthGuard)
   @HttpCode(200)
-  @ApiOperation({ summary: 'Select the active organization of a business session; issues new tokens' })
-  @ApiResponse({ status: 200, description: 'New access token issued with ctx.orgId set.' })
-  @ApiResponse({ status: 403, description: 'PERSONAL_SESSION or NOT_ORG_MEMBER.' })
+  @ApiOperation({
+    summary:
+      'Select the active organization of a business session; issues new tokens',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'New access token issued with ctx.orgId set.',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'PERSONAL_SESSION or NOT_ORG_MEMBER.',
+  })
   async switchContext(
     @Req() req: RequestWithUser,
     @Body() dto: SwitchContextDto,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<{ accessToken: string; ctx: SessionContext; enabled_features: string[] }> {
+  ): Promise<{
+    accessToken: string;
+    ctx: SessionContext;
+    enabled_features: string[];
+  }> {
     // Policy check — see ALLOW_PERSONAL_BUSINESS_SWITCH and ACCOUNT-CONTEXT.md "Future: merge".
     const currentCtx = (req.user as any).ctx as SessionContext | undefined;
     if (currentCtx?.type !== 'business' && !ALLOW_PERSONAL_BUSINESS_SWITCH) {
       throw new ForbiddenException({
         statusCode: 403,
         code: 'PERSONAL_SESSION',
-        message: 'Switching to a business context requires logging in on the Business tab',
+        message:
+          'Switching to a business context requires logging in on the Business tab',
       });
     }
 
     const user = req.user as any;
-    const ctx = await this.authService.buildOrganizationContext(user.id, dto.organizationId);
+    const ctx = await this.authService.buildOrganizationContext(
+      user.id,
+      dto.organizationId,
+    );
     const accessToken = this.authService.generateAccessToken(user, ctx);
-    const refreshToken = this.authService.generateRefreshToken(user.google_id, ctx);
+    const refreshToken = this.authService.generateRefreshToken(
+      user.google_id,
+      ctx,
+    );
     await this.authService.saveRefreshToken(user.google_id, refreshToken);
     res.cookie('access_token', accessToken, this.cookieConfig);
 
-    return { accessToken, ctx, enabled_features: await this.featureAccess.enabledFeatures(ctx) };
+    return {
+      accessToken,
+      ctx,
+      enabled_features: await this.featureAccess.enabledFeatures(ctx),
+    };
   }
 
   @Post('change-password')
   @Scope('any', { allowNoOrg: true })
   @UseGuards(JwtAuthGuard)
   @HttpCode(200)
-  @ApiOperation({ summary: 'Change the current user\'s own password (company-managed accounts only)' })
+  @ApiOperation({
+    summary:
+      "Change the current user's own password (company-managed accounts only)",
+  })
   @ApiResponse({ status: 200, description: 'Password changed.' })
   @ApiResponse({ status: 400, description: 'Account has no password login.' })
   @ApiResponse({ status: 401, description: 'Current password is incorrect.' })
-  async changePassword(@Req() req: RequestWithUser, @Body() dto: ChangePasswordDto): Promise<void> {
-    await this.authService.changePassword(req.user.id, dto.currentPassword, dto.newPassword);
+  async changePassword(
+    @Req() req: RequestWithUser,
+    @Body() dto: ChangePasswordDto,
+  ): Promise<void> {
+    await this.authService.changePassword(
+      req.user.id,
+      dto.currentPassword,
+      dto.newPassword,
+    );
   }
 
   @Post('refresh')
   @Scope('any')
   @ApiOperation({ summary: 'Refresh access token' })
   @ApiResponse({ status: 200, description: 'New access token issued.' })
-  @ApiResponse({ status: 401, description: 'Refresh token missing or invalid.' })
+  @ApiResponse({
+    status: 401,
+    description: 'Refresh token missing or invalid.',
+  })
   async refreshAccessToken(@Req() req, @Res() res: Response): Promise<void> {
     // Web clients carry the (possibly expired) access token via the httpOnly
     // cookie. Native clients have no cookie jar shared with the app's webview,
@@ -259,7 +362,9 @@ export class AuthController {
       throw e;
     }
 
-    const refreshToken = await this.authService.getRefreshTokenByUserId(user.google_id);
+    const refreshToken = await this.authService.getRefreshTokenByUserId(
+      user.google_id,
+    );
 
     if (!refreshToken) {
       this.logger.warn(
@@ -275,22 +380,36 @@ export class AuthController {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
-    this.logger.log(`refresh: success for user=${user.email} (${user.google_id}) — bearer=${hasBearer} cookie=${hasCookie} instance=${instance}`);
+    this.logger.log(
+      `refresh: success for user=${user.email} (${user.google_id}) — bearer=${hasBearer} cookie=${hasCookie} instance=${instance}`,
+    );
 
     // The refresh token is authoritative for the context (it can't be forged
     // client-side); pre-context refresh tokens fall back to the access token's ctx.
-    const refreshedCtx = this.authService.getRefreshTokenContext(refreshToken) ?? user.ctx ?? { type: 'personal' };
+    const refreshedCtx = this.authService.getRefreshTokenContext(
+      refreshToken,
+    ) ??
+      user.ctx ?? { type: 'personal' };
     // Re-validate a business context against the CURRENT membership — the ctx
     // frozen in the refresh token at login time otherwise never catches an org
     // picked afterwards (POST /auth/context) or a role/membership change until
     // a full new login (see ACCOUNT-CONTEXT.md).
-    const ctx = await this.authService.revalidateBusinessContext(user.google_id, refreshedCtx);
+    const ctx = await this.authService.revalidateBusinessContext(
+      user.google_id,
+      refreshedCtx,
+    );
     const newAccessToken = this.authService.generateAccessToken(user, ctx);
     try {
-      await this.authService.rotateRefreshTokenIfStale(user.google_id, refreshToken, ctx);
+      await this.authService.rotateRefreshTokenIfStale(
+        user.google_id,
+        refreshToken,
+        ctx,
+      );
     } catch (e) {
       // The current refresh token still works; don't fail the refresh over it.
-      this.logger.warn(`refresh: could not extend the session for user=${user.email}: ${e?.message}`);
+      this.logger.warn(
+        `refresh: could not extend the session for user=${user.email}: ${e?.message}`,
+      );
     }
     res.cookie('access_token', newAccessToken, this.cookieConfig);
     res.status(200).json({ accessToken: newAccessToken });

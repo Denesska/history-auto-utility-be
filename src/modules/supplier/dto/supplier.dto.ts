@@ -29,6 +29,9 @@ export class SupplierDto {
   @ApiProperty({ example: true })
   is_active: boolean;
 
-  @ApiPropertyOptional({ nullable: true, description: 'Null = personal supplier, visible only to its creator' })
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Null = personal supplier, visible only to its creator',
+  })
   organization_id: number | null;
 }

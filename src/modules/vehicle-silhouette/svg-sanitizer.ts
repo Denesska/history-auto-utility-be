@@ -1,8 +1,42 @@
-const ALLOWED_ELEMENTS = new Set(['svg', 'g', 'path', 'circle', 'ellipse', 'rect', 'polygon', 'polyline', 'line']);
+const ALLOWED_ELEMENTS = new Set([
+  'svg',
+  'g',
+  'path',
+  'circle',
+  'ellipse',
+  'rect',
+  'polygon',
+  'polyline',
+  'line',
+]);
 const ALLOWED_ATTRIBUTES = new Set([
-  'viewbox', 'xmlns', 'd', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'width', 'height', 'points',
-  'x1', 'y1', 'x2', 'y2', 'fill', 'fill-rule', 'clip-rule', 'opacity', 'fill-opacity', 'stroke',
-  'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'transform',
+  'viewbox',
+  'xmlns',
+  'd',
+  'cx',
+  'cy',
+  'r',
+  'rx',
+  'ry',
+  'x',
+  'y',
+  'width',
+  'height',
+  'points',
+  'x1',
+  'y1',
+  'x2',
+  'y2',
+  'fill',
+  'fill-rule',
+  'clip-rule',
+  'opacity',
+  'fill-opacity',
+  'stroke',
+  'stroke-width',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'transform',
 ]);
 // Attribute names are case-sensitive in SVG; this maps the lowercase match back to the canonical form.
 const CANONICAL_NAME: Record<string, string> = { viewbox: 'viewBox' };
@@ -62,7 +96,10 @@ function sanitizeAttribute(name: string, value: string): string | null {
  */
 export function sanitizeSvg(raw: string): string {
   const input = raw.trim();
-  if (/<!|<\?|&/.test(input)) throw new SvgSanitizeError('SVG contains comments, doctype, CDATA or entities');
+  if (/<!|<\?|&/.test(input))
+    throw new SvgSanitizeError(
+      'SVG contains comments, doctype, CDATA or entities',
+    );
 
   const tagRe = /<(\/?)([a-zA-Z][\w:-]*)((?:\s+[^<>]*?)?)\s*(\/?)>/g;
   const attrRe = /([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
@@ -75,20 +112,24 @@ export function sanitizeSvg(raw: string): string {
 
   while ((m = tagRe.exec(input))) {
     // Any text between tags must be whitespace (no <text>, no stray content).
-    if (input.slice(pos, m.index).trim()) throw new SvgSanitizeError('SVG contains text content');
+    if (input.slice(pos, m.index).trim())
+      throw new SvgSanitizeError('SVG contains text content');
     pos = tagRe.lastIndex;
     const [, closing, rawName, rawAttrs, selfClose] = m;
     const name = rawName.toLowerCase();
-    if (!ALLOWED_ELEMENTS.has(name)) throw new SvgSanitizeError(`Disallowed element <${rawName}>`);
+    if (!ALLOWED_ELEMENTS.has(name))
+      throw new SvgSanitizeError(`Disallowed element <${rawName}>`);
 
     if (closing) {
-      if (stack.pop() !== name) throw new SvgSanitizeError('Unbalanced SVG tags');
+      if (stack.pop() !== name)
+        throw new SvgSanitizeError('Unbalanced SVG tags');
       out.push(`</${name}>`);
       if (!stack.length) break;
       continue;
     }
 
-    if (!sawRoot && name !== 'svg') throw new SvgSanitizeError('Root element is not <svg>');
+    if (!sawRoot && name !== 'svg')
+      throw new SvgSanitizeError('Root element is not <svg>');
     if (sawRoot && name === 'svg') throw new SvgSanitizeError('Nested <svg>');
     sawRoot = true;
 
@@ -111,16 +152,21 @@ export function sanitizeSvg(raw: string): string {
       drawn++;
     }
 
-    out.push(`<${name}${attrs.length ? ' ' + attrs.join(' ') : ''}${selfClose ? '/' : ''}>`);
+    out.push(
+      `<${name}${attrs.length ? ' ' + attrs.join(' ') : ''}${selfClose ? '/' : ''}>`,
+    );
     if (!selfClose) stack.push(name);
     else if (name === 'svg') throw new SvgSanitizeError('Empty <svg>');
   }
 
-  if (!sawRoot || stack.length) throw new SvgSanitizeError('SVG is not well formed');
-  if (input.slice(pos).trim()) throw new SvgSanitizeError('Content after </svg>');
+  if (!sawRoot || stack.length)
+    throw new SvgSanitizeError('SVG is not well formed');
+  if (input.slice(pos).trim())
+    throw new SvgSanitizeError('Content after </svg>');
   if (drawn === 0) throw new SvgSanitizeError('SVG has no drawable shapes');
 
   const result = out.join('');
-  if (Buffer.byteLength(result, 'utf8') > MAX_SVG_BYTES) throw new SvgSanitizeError('SVG exceeds size limit');
+  if (Buffer.byteLength(result, 'utf8') > MAX_SVG_BYTES)
+    throw new SvgSanitizeError('SVG exceeds size limit');
   return result;
 }

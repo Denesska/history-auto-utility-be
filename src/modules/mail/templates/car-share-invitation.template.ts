@@ -15,12 +15,27 @@ export interface RenderedEmail {
 const ROLE_LABELS: Record<string, Record<MailLang, string>> = {
   OWNER: { ro: 'Proprietar', en: 'Owner', ru: 'Владелец' },
   FULL: { ro: 'acces complet', en: 'full access', ru: 'полным доступом' },
-  USER: { ro: 'acces utilizator', en: 'user access', ru: 'доступом пользователя' },
-  MAINTENANCE: { ro: 'acces mentenanță', en: 'maintenance access', ru: 'доступом к обслуживанию' },
-  VIEWER: { ro: 'acces de vizualizare', en: 'view access', ru: 'доступом для просмотра' },
+  USER: {
+    ro: 'acces utilizator',
+    en: 'user access',
+    ru: 'доступом пользователя',
+  },
+  MAINTENANCE: {
+    ro: 'acces mentenanță',
+    en: 'maintenance access',
+    ru: 'доступом к обслуживанию',
+  },
+  VIEWER: {
+    ro: 'acces de vizualizare',
+    en: 'view access',
+    ru: 'доступом для просмотра',
+  },
 };
 
-export function carShareInvitationEmail(lang: MailLang, data: CarShareInvitationData): RenderedEmail {
+export function carShareInvitationEmail(
+  lang: MailLang,
+  data: CarShareInvitationData,
+): RenderedEmail {
   const roleLabel = ROLE_LABELS[data.role]?.[lang] ?? data.role;
 
   if (lang === 'ru') {

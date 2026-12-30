@@ -62,7 +62,12 @@ export class NavLinkResolver {
       this.logger.warn(`resolve failed for "${url}": ${String(error)}`);
       // Even if the network call fails, the original text may already contain coordinates.
       const coords = parseCoords(url);
-      return { name: parseName(url), lat: coords?.lat ?? null, lon: coords?.lon ?? null, url };
+      return {
+        name: parseName(url),
+        lat: coords?.lat ?? null,
+        lon: coords?.lon ?? null,
+        url,
+      };
     }
   }
 }

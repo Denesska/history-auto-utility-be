@@ -42,15 +42,27 @@ export class OrganizationGuard implements CanActivate {
     }
 
     const membership = await this.prisma.organizationMembership.findUnique({
-      where: { organization_id_user_id: { organization_id: organizationId, user_id: userId } },
+      where: {
+        organization_id_user_id: {
+          organization_id: organizationId,
+          user_id: userId,
+        },
+      },
     });
 
     if (!membership || !membership.accepted_at) {
-      throw new ForbiddenException('No accepted membership in this organization');
+      throw new ForbiddenException(
+        'No accepted membership in this organization',
+      );
     }
 
-    if (requiredRole && ORG_ROLE_RANK[membership.role] > ORG_ROLE_RANK[requiredRole]) {
-      throw new ForbiddenException(`Requires ${requiredRole} role or higher, current role is ${membership.role}`);
+    if (
+      requiredRole &&
+      ORG_ROLE_RANK[membership.role] > ORG_ROLE_RANK[requiredRole]
+    ) {
+      throw new ForbiddenException(
+        `Requires ${requiredRole} role or higher, current role is ${membership.role}`,
+      );
     }
 
     return true;

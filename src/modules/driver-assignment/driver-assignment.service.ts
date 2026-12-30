@@ -1,11 +1,25 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { CarAccessRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CarAccessService } from '../car-access/car-access.service';
 import { AssignDriverDto } from './dto/assign-driver.dto';
-import { AssignableUserDto, DriverAssignmentDto } from './dto/driver-assignment.dto';
+import {
+  AssignableUserDto,
+  DriverAssignmentDto,
+} from './dto/driver-assignment.dto';
 
-const userSelect = { id: true, email: true, first_name: true, last_name: true, picture: true };
+const userSelect = {
+  id: true,
+  email: true,
+  first_name: true,
+  last_name: true,
+  picture: true,
+};
 
 @Injectable()
 export class DriverAssignmentService {
@@ -23,7 +37,9 @@ export class DriverAssignmentService {
   private async assertCanManage(carId: number, userId: number): Promise<void> {
     const role = await this.carAccess.resolveUserRoleById(carId, userId);
     if (role !== CarAccessRole.OWNER && role !== CarAccessRole.FULL) {
-      throw new ForbiddenException('Only a fleet admin can manage driver assignments for this car');
+      throw new ForbiddenException(
+        'Only a fleet admin can manage driver assignments for this car',
+      );
     }
   }
 
@@ -31,7 +47,9 @@ export class DriverAssignmentService {
     const car = await this.prisma.car.findUnique({ where: { id: carId } });
     if (!car) throw new NotFoundException('Car not found');
     if (car.organization_id == null) {
-      throw new BadRequestException('Driver assignment only applies to organization-owned cars');
+      throw new BadRequestException(
+        'Driver assignment only applies to organization-owned cars',
+      );
     }
     return car;
   }
@@ -42,30 +60,50 @@ export class DriverAssignmentService {
    * that list is rank-filtered (`canSeeMember`), so a fleet admin would only see
    * a couple of people. Same permission as assigning.
    */
-  async getAssignableUsers(carId: number, actingUserId: number): Promise<AssignableUserDto[]> {
+  async getAssignableUsers(
+    carId: number,
+    actingUserId: number,
+  ): Promise<AssignableUserDto[]> {
     const car = await this.getOrgCarOrThrow(carId);
     await this.assertCanManage(carId, actingUserId);
 
     const memberships = await this.prisma.organizationMembership.findMany({
-      where: { organization_id: car.organization_id!, accepted_at: { not: null } },
+      where: {
+        organization_id: car.organization_id!,
+        accepted_at: { not: null },
+      },
       include: { user: { select: userSelect } },
       orderBy: { created_at: 'asc' },
     });
-    return memberships.map(m => ({ user: m.user as AssignableUserDto['user'], role: m.role }));
+    return memberships.map((m) => ({
+      user: m.user as AssignableUserDto['user'],
+      role: m.role,
+    }));
   }
 
-  async assignDriver(carId: number, dto: AssignDriverDto, actingUserId: number): Promise<DriverAssignmentDto> {
+  async assignDriver(
+    carId: number,
+    dto: AssignDriverDto,
+    actingUserId: number,
+  ): Promise<DriverAssignmentDto> {
     const car = await this.getOrgCarOrThrow(carId);
     await this.assertCanManage(carId, actingUserId);
 
     const membership = await this.prisma.organizationMembership.findUnique({
-      where: { organization_id_user_id: { organization_id: car.organization_id!, user_id: dto.driver_user_id } },
+      where: {
+        organization_id_user_id: {
+          organization_id: car.organization_id!,
+          user_id: dto.driver_user_id,
+        },
+      },
     });
     if (!membership?.accepted_at) {
-      throw new BadRequestException('The user must be an accepted member of this car\'s organization');
+      throw new BadRequestException(
+        "The user must be an accepted member of this car's organization",
+      );
     }
 
-    const created = await this.prisma.$transaction(async tx => {
+    const created = await this.prisma.$transaction(async (tx) => {
       await tx.carDriverAssignment.updateMany({
         where: { car_id: carId, ended_at: null },
         data: { ended_at: new Date() },
@@ -77,7 +115,10 @@ export class DriverAssignmentService {
           assigned_by_user_id: actingUserId,
           notes: dto.notes ?? null,
         },
-        include: { driver: { select: userSelect }, assigned_by: { select: userSelect } },
+        include: {
+          driver: { select: userSelect },
+          assigned_by: { select: userSelect },
+        },
       });
     });
 
@@ -88,7 +129,9 @@ export class DriverAssignmentService {
     await this.getOrgCarOrThrow(carId);
     await this.assertCanManage(carId, actingUserId);
 
-    const current = await this.prisma.carDriverAssignment.findFirst({ where: { car_id: carId, ended_at: null } });
+    const current = await this.prisma.carDriverAssignment.findFirst({
+      where: { car_id: carId, ended_at: null },
+    });
     if (!current) throw new NotFoundException('This car has no current driver');
 
     await this.prisma.carDriverAssignment.update({
@@ -97,23 +140,35 @@ export class DriverAssignmentService {
     });
   }
 
-  async getCurrent(carId: number, userId: number): Promise<DriverAssignmentDto | null> {
+  async getCurrent(
+    carId: number,
+    userId: number,
+  ): Promise<DriverAssignmentDto | null> {
     await this.carAccess.assertHasAccess(carId, userId);
     const current = await this.prisma.carDriverAssignment.findFirst({
       where: { car_id: carId, ended_at: null },
-      include: { driver: { select: userSelect }, assigned_by: { select: userSelect } },
+      include: {
+        driver: { select: userSelect },
+        assigned_by: { select: userSelect },
+      },
     });
     return current ? this.toDto(current) : null;
   }
 
-  async getHistory(carId: number, userId: number): Promise<DriverAssignmentDto[]> {
+  async getHistory(
+    carId: number,
+    userId: number,
+  ): Promise<DriverAssignmentDto[]> {
     await this.carAccess.assertHasAccess(carId, userId);
     const entries = await this.prisma.carDriverAssignment.findMany({
       where: { car_id: carId },
-      include: { driver: { select: userSelect }, assigned_by: { select: userSelect } },
+      include: {
+        driver: { select: userSelect },
+        assigned_by: { select: userSelect },
+      },
       orderBy: { started_at: 'desc' },
     });
-    return entries.map(e => this.toDto(e));
+    return entries.map((e) => this.toDto(e));
   }
 
   private toDto(entry: any): DriverAssignmentDto {

@@ -79,46 +79,46 @@ Do not put any extracted value inside a warning.`;
  * outputs and also keeps the Cloudflare adapter's validation honest.
  */
 export const IDENTITY_RESPONSE_JSON_SCHEMA = {
-    type: 'object',
-    properties: {
-        detected: { type: 'boolean' },
-        confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
-        fields: {
-            type: 'object',
-            properties: {
-                last_name: { type: 'string' },
-                first_name: { type: 'string' },
-                cnp: { type: 'string' },
-                id_series: { type: 'string' },
-                id_number: { type: 'string' },
-                issued_by: { type: 'string' },
-                issue_date: { type: 'string' },
-                valid_until: { type: 'string' },
-                nationality: { type: 'string' },
-                place_of_birth: { type: 'string' },
-                address: {
-                    type: 'object',
-                    properties: {
-                        county: { type: 'string' },
-                        postal_code: { type: 'string' },
-                        city: { type: 'string' },
-                        village_or_sector: { type: 'string' },
-                        street: { type: 'string' },
-                        street_number: { type: 'string' },
-                        building: { type: 'string' },
-                        staircase: { type: 'string' },
-                        floor: { type: 'string' },
-                        apartment: { type: 'string' },
-                    },
-                    additionalProperties: false,
-                },
-            },
-            additionalProperties: false,
+  type: 'object',
+  properties: {
+    detected: { type: 'boolean' },
+    confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
+    fields: {
+      type: 'object',
+      properties: {
+        last_name: { type: 'string' },
+        first_name: { type: 'string' },
+        cnp: { type: 'string' },
+        id_series: { type: 'string' },
+        id_number: { type: 'string' },
+        issued_by: { type: 'string' },
+        issue_date: { type: 'string' },
+        valid_until: { type: 'string' },
+        nationality: { type: 'string' },
+        place_of_birth: { type: 'string' },
+        address: {
+          type: 'object',
+          properties: {
+            county: { type: 'string' },
+            postal_code: { type: 'string' },
+            city: { type: 'string' },
+            village_or_sector: { type: 'string' },
+            street: { type: 'string' },
+            street_number: { type: 'string' },
+            building: { type: 'string' },
+            staircase: { type: 'string' },
+            floor: { type: 'string' },
+            apartment: { type: 'string' },
+          },
+          additionalProperties: false,
         },
-        warnings: { type: 'array', items: { type: 'string' } },
+      },
+      additionalProperties: false,
     },
-    required: ['detected', 'confidence', 'fields', 'warnings'],
-    additionalProperties: false,
+    warnings: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['detected', 'confidence', 'fields', 'warnings'],
+  additionalProperties: false,
 } as const;
 
 /**

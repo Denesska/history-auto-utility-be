@@ -19,7 +19,11 @@ export class MergeIntoDto {
 /** Response flag: the entry was folded into one another user had already logged; no new entry was created. */
 export class MergedWithDto {
   @ApiProperty({ example: 'Maria Popescu' }) by_user_name: string;
-  @ApiProperty({ enum: ['istoric', 'trip'], description: 'Where the entry that absorbed it lives.' }) source: 'istoric' | 'trip';
+  @ApiProperty({
+    enum: ['istoric', 'trip'],
+    description: 'Where the entry that absorbed it lives.',
+  })
+  source: 'istoric' | 'trip';
 }
 
 export const DUPLICATE_RESOLUTION_DESCRIPTION =

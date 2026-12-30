@@ -5,16 +5,29 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Car, CarAccessRole, NotificationType, OrganizationRole, User } from '@prisma/client';
+import {
+  Car,
+  CarAccessRole,
+  NotificationType,
+  OrganizationRole,
+  User,
+} from '@prisma/client';
 import { ROLE_RANK } from '../../common/guards/car-access/car-access.guard';
 import { getRequestSessionContext } from '../../common/context/request-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MailService } from '../mail/mail.service';
-import { MailLang, resolveMailLang } from '../mail/templates/base-email.template';
+import {
+  MailLang,
+  resolveMailLang,
+} from '../mail/templates/base-email.template';
 import { NotificationsService } from '../notifications/notifications.service';
 import { InviteUserDto } from './dto/invite-user.dto';
 import { ChangeRoleDto } from './dto/change-role.dto';
-import { CarAccessDto, SharedCarDto, ShareUserSearchResultDto } from './dto/car-access.dto';
+import {
+  CarAccessDto,
+  SharedCarDto,
+  ShareUserSearchResultDto,
+} from './dto/car-access.dto';
 
 @Injectable()
 export class CarAccessService {
@@ -28,7 +41,9 @@ export class CarAccessService {
   // ── helpers ────────────────────────────────────────────────────────────
 
   private async resolveUser(googleId: string): Promise<User> {
-    const user = await this.prisma.user.findUnique({ where: { google_id: googleId } });
+    const user = await this.prisma.user.findUnique({
+      where: { google_id: googleId },
+    });
     if (!user) throw new NotFoundException('User not found');
     return user;
   }
@@ -36,7 +51,8 @@ export class CarAccessService {
   private async assertOwner(carId: number, userId: number): Promise<Car> {
     const car = await this.prisma.car.findUnique({ where: { id: carId } });
     if (!car) throw new NotFoundException('Car not found');
-    if (car.user_id !== userId) throw new ForbiddenException('Only the owner can manage access');
+    if (car.user_id !== userId)
+      throw new ForbiddenException('Only the owner can manage access');
     return car;
   }
 
@@ -65,13 +81,33 @@ export class CarAccessService {
   }
 
   private readonly accessInclude = {
-    user: { select: { id: true, email: true, first_name: true, last_name: true, picture: true } },
-    invited_by: { select: { id: true, email: true, first_name: true, last_name: true, picture: true } },
+    user: {
+      select: {
+        id: true,
+        email: true,
+        first_name: true,
+        last_name: true,
+        picture: true,
+      },
+    },
+    invited_by: {
+      select: {
+        id: true,
+        email: true,
+        first_name: true,
+        last_name: true,
+        picture: true,
+      },
+    },
   };
 
   // ── invite ─────────────────────────────────────────────────────────────
 
-  async inviteUser(carId: number, ownerGoogleId: string, dto: InviteUserDto): Promise<CarAccessDto> {
+  async inviteUser(
+    carId: number,
+    ownerGoogleId: string,
+    dto: InviteUserDto,
+  ): Promise<CarAccessDto> {
     const owner = await this.resolveUser(ownerGoogleId);
     const car = await this.assertOwner(carId, owner.id);
 
@@ -84,13 +120,18 @@ export class CarAccessService {
       where: { email },
       include: { settings: true },
     });
-    if (!target) throw new NotFoundException(`No registered user with email ${email}`);
-    if (target.id === owner.id) throw new BadRequestException('Cannot invite yourself');
+    if (!target)
+      throw new NotFoundException(`No registered user with email ${email}`);
+    if (target.id === owner.id)
+      throw new BadRequestException('Cannot invite yourself');
 
     const existing = await this.prisma.carUserAccess.findUnique({
       where: { car_id_user_id: { car_id: carId, user_id: target.id } },
     });
-    if (existing) throw new BadRequestException('User already has access or a pending invitation');
+    if (existing)
+      throw new BadRequestException(
+        'User already has access or a pending invitation',
+      );
 
     const entry = await this.prisma.carUserAccess.create({
       data: {
@@ -111,18 +152,27 @@ export class CarAccessService {
     // Create the notification first so the WebSocket push to the recipient fires
     // immediately — sending the invitation email is a slower SMTP round-trip and
     // must not delay the realtime notification.
-    await this.notificationsService.create(target.id, NotificationType.CAR_SHARED, {
-      carId: car.id,
-      carLabel,
-      role: dto.role,
-      invitedByName: `${owner.first_name} ${owner.last_name}`.trim(),
-    });
+    await this.notificationsService.create(
+      target.id,
+      NotificationType.CAR_SHARED,
+      {
+        carId: car.id,
+        carLabel,
+        role: dto.role,
+        invitedByName: `${owner.first_name} ${owner.last_name}`.trim(),
+      },
+    );
 
     await this.mailService.sendCarShareInvitation(target.email, lang, {
       inviterName: `${owner.first_name} ${owner.last_name}`.trim(),
-      carLabel: car.license_plate ? `${carLabel} (${car.license_plate})` : carLabel,
+      carLabel: car.license_plate
+        ? `${carLabel} (${car.license_plate})`
+        : carLabel,
       role: dto.role,
-      appUrl: this.configService.get<string>('FE_BASE_URL', 'http://localhost:4200'),
+      appUrl: this.configService.get<string>(
+        'FE_BASE_URL',
+        'http://localhost:4200',
+      ),
     });
 
     return this.toAccessDto(entry);
@@ -130,7 +180,10 @@ export class CarAccessService {
 
   // ── accept ─────────────────────────────────────────────────────────────
 
-  async acceptInvitation(carId: number, inviteeGoogleId: string): Promise<CarAccessDto> {
+  async acceptInvitation(
+    carId: number,
+    inviteeGoogleId: string,
+  ): Promise<CarAccessDto> {
     const user = await this.resolveUser(inviteeGoogleId);
 
     const entry = await this.prisma.carUserAccess.findUnique({
@@ -138,7 +191,8 @@ export class CarAccessService {
     });
 
     if (!entry) throw new NotFoundException('No invitation found for this car');
-    if (entry.accepted_at) throw new BadRequestException('Invitation already accepted');
+    if (entry.accepted_at)
+      throw new BadRequestException('Invitation already accepted');
 
     const updated = await this.prisma.carUserAccess.update({
       where: { car_id_user_id: { car_id: carId, user_id: user.id } },
@@ -152,13 +206,18 @@ export class CarAccessService {
       const ownerNickname = await this.prisma.carUserNickname.findUnique({
         where: { car_id_user_id: { car_id: car.id, user_id: car.user_id } },
       });
-      const carLabel = ownerNickname?.nickname ?? `${car.make} ${car.model}`.trim();
-      await this.notificationsService.create(car.user_id, NotificationType.CAR_ACCESS_ACCEPTED, {
-        carId: car.id,
-        carLabel,
-        role: updated.role,
-        acceptedByName: `${user.first_name} ${user.last_name}`.trim(),
-      });
+      const carLabel =
+        ownerNickname?.nickname ?? `${car.make} ${car.model}`.trim();
+      await this.notificationsService.create(
+        car.user_id,
+        NotificationType.CAR_ACCESS_ACCEPTED,
+        {
+          carId: car.id,
+          carLabel,
+          role: updated.role,
+          acceptedByName: `${user.first_name} ${user.last_name}`.trim(),
+        },
+      );
     }
 
     return this.toAccessDto(updated);
@@ -166,7 +225,11 @@ export class CarAccessService {
 
   // ── remove ─────────────────────────────────────────────────────────────
 
-  async removeAccess(carId: number, ownerGoogleId: string, targetUserId: number): Promise<void> {
+  async removeAccess(
+    carId: number,
+    ownerGoogleId: string,
+    targetUserId: number,
+  ): Promise<void> {
     const owner = await this.resolveUser(ownerGoogleId);
     const car = await this.assertOwner(carId, owner.id);
 
@@ -186,11 +249,15 @@ export class CarAccessService {
     // Recipient is the removed user, not the owner — never show the owner's
     // private label to them. Always make+model.
     const carLabel = `${car.make} ${car.model}`.trim();
-    await this.notificationsService.create(targetUserId, NotificationType.CAR_ACCESS_REMOVED, {
-      carId: car.id,
-      carLabel,
-      removedByName: `${owner.first_name} ${owner.last_name}`.trim(),
-    });
+    await this.notificationsService.create(
+      targetUserId,
+      NotificationType.CAR_ACCESS_REMOVED,
+      {
+        carId: car.id,
+        carLabel,
+        removedByName: `${owner.first_name} ${owner.last_name}`.trim(),
+      },
+    );
   }
 
   // ── change role ────────────────────────────────────────────────────────
@@ -208,7 +275,7 @@ export class CarAccessService {
       throw new BadRequestException('Cannot assign OWNER role');
     }
     if (targetUserId === owner.id) {
-      throw new ForbiddenException('Cannot change owner\'s role');
+      throw new ForbiddenException("Cannot change owner's role");
     }
 
     const entry = await this.prisma.carUserAccess.findUnique({
@@ -225,12 +292,16 @@ export class CarAccessService {
     // Recipient is the member whose role changed, not the owner — same rule
     // as removeAccess above. Always make+model.
     const carLabel = `${car.make} ${car.model}`.trim();
-    await this.notificationsService.create(targetUserId, NotificationType.CAR_ACCESS_ROLE_CHANGED, {
-      carId: car.id,
-      carLabel,
-      role: dto.role,
-      changedByName: `${owner.first_name} ${owner.last_name}`.trim(),
-    });
+    await this.notificationsService.create(
+      targetUserId,
+      NotificationType.CAR_ACCESS_ROLE_CHANGED,
+      {
+        carId: car.id,
+        carLabel,
+        role: dto.role,
+        changedByName: `${owner.first_name} ${owner.last_name}`.trim(),
+      },
+    );
 
     return this.toAccessDto(updated);
   }
@@ -240,7 +311,17 @@ export class CarAccessService {
   async getAccessList(carId: number): Promise<CarAccessDto[]> {
     const car = await this.prisma.car.findUnique({
       where: { id: carId },
-      include: { user: { select: { id: true, email: true, first_name: true, last_name: true, picture: true } } },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            first_name: true,
+            last_name: true,
+            picture: true,
+          },
+        },
+      },
     });
     if (!car) throw new NotFoundException('Car not found');
 
@@ -260,12 +341,15 @@ export class CarAccessService {
       created_at: car.user['created_at'] ?? new Date(),
     };
 
-    return [ownerEntry, ...entries.map(e => this.toAccessDto(e))];
+    return [ownerEntry, ...entries.map((e) => this.toAccessDto(e))];
   }
 
   // ── resolve role (used by other services) ─────────────────────────────
 
-  async resolveUserRole(carId: number, googleId: string): Promise<CarAccessRole> {
+  async resolveUserRole(
+    carId: number,
+    googleId: string,
+  ): Promise<CarAccessRole> {
     const user = await this.resolveUser(googleId);
     return this.resolveUserRoleById(carId, user.id);
   }
@@ -275,7 +359,10 @@ export class CarAccessService {
    * user id (every `RequestWithUser` carries one) rather than `google_id` — avoids
    * a redundant user lookup for callers that already have it from the JWT.
    */
-  async resolveUserRoleById(carId: number, userId: number): Promise<CarAccessRole> {
+  async resolveUserRoleById(
+    carId: number,
+    userId: number,
+  ): Promise<CarAccessRole> {
     const car = await this.prisma.car.findUnique({ where: { id: carId } });
     if (!car) throw new NotFoundException('Car not found');
 
@@ -303,7 +390,8 @@ export class CarAccessService {
     if (access?.accepted_at) return access.role;
 
     // No request context (internal caller) on an org-owned car: same membership rule as business.
-    if (!ctx && car.organization_id != null) return this.resolveOrgCarRole(car, userId);
+    if (!ctx && car.organization_id != null)
+      return this.resolveOrgCarRole(car, userId);
 
     throw new ForbiddenException('No access to this car');
   }
@@ -319,13 +407,23 @@ export class CarAccessService {
    * only. This only governs car-level CRUD, not organization management.
    * `knownRole` is the fresh role the request interceptor already loaded.
    */
-  private async resolveOrgCarRole(car: Car, userId: number, knownRole?: OrganizationRole): Promise<CarAccessRole> {
+  private async resolveOrgCarRole(
+    car: Car,
+    userId: number,
+    knownRole?: OrganizationRole,
+  ): Promise<CarAccessRole> {
     let role = knownRole;
     if (!role) {
       const membership = await this.prisma.organizationMembership.findUnique({
-        where: { organization_id_user_id: { organization_id: car.organization_id!, user_id: userId } },
+        where: {
+          organization_id_user_id: {
+            organization_id: car.organization_id!,
+            user_id: userId,
+          },
+        },
       });
-      if (!membership?.accepted_at) throw new ForbiddenException('No access to this car');
+      if (!membership?.accepted_at)
+        throw new ForbiddenException('No access to this car');
       role = membership.role;
     }
 
@@ -366,7 +464,9 @@ export class CarAccessService {
     const ctx = getRequestSessionContext();
 
     if (ctx?.type === 'business') {
-      return ctx.orgId == null ? [] : this.getOrgCarIds(userId, ctx.orgId, ctx.orgRole);
+      return ctx.orgId == null
+        ? []
+        : this.getOrgCarIds(userId, ctx.orgId, ctx.orgRole);
     }
     if (ctx?.type === 'personal') {
       const cars = await this.prisma.car.findMany({
@@ -374,44 +474,67 @@ export class CarAccessService {
           organization_id: null,
           OR: [
             { user_id: userId },
-            { access_entries: { some: { user_id: userId, accepted_at: { not: null } } } },
+            {
+              access_entries: {
+                some: { user_id: userId, accepted_at: { not: null } },
+              },
+            },
           ],
         },
         select: { id: true },
       });
-      return cars.map(c => c.id);
+      return cars.map((c) => c.id);
     }
 
     const memberships = await this.prisma.organizationMembership.findMany({
       where: { user_id: userId, accepted_at: { not: null } },
       select: { organization_id: true, role: true },
     });
-    const ids = new Set<number>(await this.getAccessibleCarIdsOutsideRequest(userId));
+    const ids = new Set<number>(
+      await this.getAccessibleCarIdsOutsideRequest(userId),
+    );
     for (const m of memberships) {
-      (await this.getOrgCarIds(userId, m.organization_id, m.role)).forEach(id => ids.add(id));
+      (await this.getOrgCarIds(userId, m.organization_id, m.role)).forEach(
+        (id) => ids.add(id),
+      );
     }
     return [...ids];
   }
 
-  private async getAccessibleCarIdsOutsideRequest(userId: number): Promise<number[]> {
+  private async getAccessibleCarIdsOutsideRequest(
+    userId: number,
+  ): Promise<number[]> {
     const cars = await this.prisma.car.findMany({
       where: {
         OR: [
           { user_id: userId },
-          { access_entries: { some: { user_id: userId, accepted_at: { not: null } } } },
+          {
+            access_entries: {
+              some: { user_id: userId, accepted_at: { not: null } },
+            },
+          },
         ],
       },
       select: { id: true },
     });
-    return cars.map(c => c.id);
+    return cars.map((c) => c.id);
   }
 
   /** Cars of one organization visible to a member: everything for non-drivers, only current assignments for a DRIVER. */
-  private async getOrgCarIds(userId: number, organizationId: number, knownRole?: OrganizationRole): Promise<number[]> {
+  private async getOrgCarIds(
+    userId: number,
+    organizationId: number,
+    knownRole?: OrganizationRole,
+  ): Promise<number[]> {
     let role = knownRole;
     if (!role) {
       const membership = await this.prisma.organizationMembership.findUnique({
-        where: { organization_id_user_id: { organization_id: organizationId, user_id: userId } },
+        where: {
+          organization_id_user_id: {
+            organization_id: organizationId,
+            user_id: userId,
+          },
+        },
       });
       if (!membership?.accepted_at) return [];
       role = membership.role;
@@ -420,12 +543,16 @@ export class CarAccessService {
       where: {
         organization_id: organizationId,
         ...(role === OrganizationRole.DRIVER
-          ? { driver_assignments: { some: { driver_user_id: userId, ended_at: null } } }
+          ? {
+              driver_assignments: {
+                some: { driver_user_id: userId, ended_at: null },
+              },
+            }
           : {}),
       },
       select: { id: true },
     });
-    return cars.map(c => c.id);
+    return cars.map((c) => c.id);
   }
 
   // ── leave (shared user removes themselves) ─────────────────────────────
@@ -434,7 +561,8 @@ export class CarAccessService {
     const user = await this.resolveUser(googleId);
     const car = await this.prisma.car.findUnique({ where: { id: carId } });
     if (!car) throw new NotFoundException('Car not found');
-    if (car.user_id === user.id) throw new ForbiddenException('Owner cannot leave their own car');
+    if (car.user_id === user.id)
+      throw new ForbiddenException('Owner cannot leave their own car');
 
     const access = await this.prisma.carUserAccess.findUnique({
       where: { car_id_user_id: { car_id: carId, user_id: user.id } },
@@ -462,23 +590,37 @@ export class CarAccessService {
 
     if (getRequestSessionContext()?.type === 'business') return [];
 
-    const carSelect = { id: true, make: true, model: true, variant: true, year: true, license_plate: true, user_id: true };
+    const carSelect = {
+      id: true,
+      make: true,
+      model: true,
+      variant: true,
+      year: true,
+      license_plate: true,
+      user_id: true,
+    };
 
     const entries = await this.prisma.carUserAccess.findMany({
       where: { user_id: user.id, car: { organization_id: null } },
       include: { car: { select: carSelect } },
     });
 
-    const ownerIds = [...new Set(entries.map(e => e.car.user_id))];
+    const ownerIds = [...new Set(entries.map((e) => e.car.user_id))];
     const owners = ownerIds.length
       ? await this.prisma.user.findMany({
           where: { id: { in: ownerIds } },
-          select: { id: true, email: true, first_name: true, last_name: true, picture: true },
+          select: {
+            id: true,
+            email: true,
+            first_name: true,
+            last_name: true,
+            picture: true,
+          },
         })
       : [];
-    const ownerById = new Map(owners.map(o => [o.id, o]));
+    const ownerById = new Map(owners.map((o) => [o.id, o]));
 
-    return entries.map(e => ({
+    return entries.map((e) => ({
       id: e.car.id,
       make: e.car.make,
       model: e.car.model,
@@ -498,7 +640,10 @@ export class CarAccessService {
    * contains) in the email, first name or last name — so "ion pop" finds "Ion Popescu". Excludes the
    * caller and company-managed/disabled accounts; max 10; returns display fields only.
    */
-  async searchUsers(googleId: string, q: string): Promise<ShareUserSearchResultDto[]> {
+  async searchUsers(
+    googleId: string,
+    q: string,
+  ): Promise<ShareUserSearchResultDto[]> {
     const me = await this.resolveUser(googleId);
     const tokens = (q ?? '').trim().split(/\s+/).filter(Boolean);
     if (tokens.join('').length < 3) return [];
@@ -508,7 +653,7 @@ export class CarAccessService {
         id: { not: me.id },
         is_company_managed: false,
         disabled_at: null,
-        AND: tokens.slice(0, 4).map(t => ({
+        AND: tokens.slice(0, 4).map((t) => ({
           OR: [
             { email: { contains: t, mode: 'insensitive' as const } },
             { first_name: { contains: t, mode: 'insensitive' as const } },
@@ -516,7 +661,13 @@ export class CarAccessService {
           ],
         })),
       },
-      select: { id: true, email: true, first_name: true, last_name: true, picture: true },
+      select: {
+        id: true,
+        email: true,
+        first_name: true,
+        last_name: true,
+        picture: true,
+      },
       orderBy: [{ first_name: 'asc' }, { last_name: 'asc' }],
       take: 10,
     });
@@ -530,6 +681,6 @@ export class CarAccessService {
       where: { user_id: userId, accepted_at: { not: null } },
       select: { organization_id: true },
     });
-    return memberships.map(m => m.organization_id);
+    return memberships.map((m) => m.organization_id);
   }
 }

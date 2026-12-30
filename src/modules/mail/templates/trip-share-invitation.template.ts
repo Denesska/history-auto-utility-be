@@ -8,7 +8,10 @@ export interface TripShareInvitationData {
   appUrl: string;
 }
 
-export function tripShareInvitationEmail(lang: MailLang, data: TripShareInvitationData): RenderedEmail {
+export function tripShareInvitationEmail(
+  lang: MailLang,
+  data: TripShareInvitationData,
+): RenderedEmail {
   if (lang === 'ru') {
     return {
       subject: `${data.inviterName} поделился(-ась) с вами поездкой в HAU App`,

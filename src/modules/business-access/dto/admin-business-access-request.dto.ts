@@ -14,10 +14,13 @@ export class AdminBusinessAccessRequestDto {
   @ApiProperty() id: number;
   @ApiProperty() company_name: string;
   @ApiPropertyOptional({ nullable: true }) note: string | null;
-  @ApiProperty({ enum: ['PENDING', 'APPROVED', 'REJECTED'] }) status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  @ApiProperty({ enum: ['PENDING', 'APPROVED', 'REJECTED'] }) status:
+    'PENDING' | 'APPROVED' | 'REJECTED';
   @ApiPropertyOptional({ nullable: true }) rejection_reason: string | null;
   @ApiProperty() created_at: Date;
   @ApiPropertyOptional({ nullable: true }) decided_at: Date | null;
-  @ApiProperty({ type: BusinessAccessRequestUserDto }) user: BusinessAccessRequestUserDto;
-  @ApiPropertyOptional({ type: BusinessAccessRequestUserDto, nullable: true }) decided_by: BusinessAccessRequestUserDto | null;
+  @ApiProperty({ type: BusinessAccessRequestUserDto })
+  user: BusinessAccessRequestUserDto;
+  @ApiPropertyOptional({ type: BusinessAccessRequestUserDto, nullable: true })
+  decided_by: BusinessAccessRequestUserDto | null;
 }

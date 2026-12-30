@@ -1,6 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsOptional, IsString } from 'class-validator';
-import { CarStatus, DrivetrainType, FuelType, TransmissionType } from '@prisma/client';
+import {
+  CarStatus,
+  DrivetrainType,
+  FuelType,
+  TransmissionType,
+} from '@prisma/client';
 
 export class CarPhotoDto {
   @ApiProperty({ example: 1 })
@@ -48,7 +53,12 @@ export class CarDto {
   @IsOptional()
   fuel_type?: FuelType | null;
 
-  @ApiProperty({ example: 18.8, required: false, nullable: true, description: 'Usable (net) battery capacity in kWh' })
+  @ApiProperty({
+    example: 18.8,
+    required: false,
+    nullable: true,
+    description: 'Usable (net) battery capacity in kWh',
+  })
   @IsOptional()
   battery_capacity_kwh?: number | null;
 
@@ -56,7 +66,13 @@ export class CarDto {
   @IsOptional()
   transmission?: TransmissionType | null;
 
-  @ApiProperty({ example: 'FRONT', enum: DrivetrainType, enumName: 'DrivetrainType', required: false, nullable: true })
+  @ApiProperty({
+    example: 'FRONT',
+    enum: DrivetrainType,
+    enumName: 'DrivetrainType',
+    required: false,
+    nullable: true,
+  })
   @IsOptional()
   drivetrain?: DrivetrainType | null;
 

@@ -12,7 +12,7 @@ interface ReminderDoc {
  * (deterministic). Docs without expiry are ignored; returns null when none has one.
  */
 export function reminderTargetDoc<T extends ReminderDoc>(docs: T[]): T | null {
-  const withExpiry = docs.filter(d => d.expiry_date != null);
+  const withExpiry = docs.filter((d) => d.expiry_date != null);
   if (!withExpiry.length) return null;
   const expiryOf = (d: T) => startOfDay(d.expiry_date as Date).getTime();
   return withExpiry.reduce((a, b) => {

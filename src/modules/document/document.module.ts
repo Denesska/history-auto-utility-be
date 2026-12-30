@@ -11,9 +11,20 @@ import { CarAccessModule } from '../car-access/car-access.module';
 import { SupplierModule } from '../supplier/supplier.module';
 
 @Module({
-    imports: [PrismaModule, StorageModule, ExchangeRateModule, CarAccessModule, SupplierModule],
-    controllers: [DocumentController],
-    providers: [DocumentService, DocumentExtractionService, GeminiExtractionService, CloudflareExtractionService],
-    exports: [DocumentService],
+  imports: [
+    PrismaModule,
+    StorageModule,
+    ExchangeRateModule,
+    CarAccessModule,
+    SupplierModule,
+  ],
+  controllers: [DocumentController],
+  providers: [
+    DocumentService,
+    DocumentExtractionService,
+    GeminiExtractionService,
+    CloudflareExtractionService,
+  ],
+  exports: [DocumentService],
 })
 export class DocumentModule {}

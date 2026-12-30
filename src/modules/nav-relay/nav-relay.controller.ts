@@ -25,7 +25,9 @@ export class NavRelayController {
   constructor(private readonly navRelayService: NavRelayService) {}
 
   @Post(':slug/set')
-  @ApiOperation({ summary: 'Share a Google Maps link to the car on this channel' })
+  @ApiOperation({
+    summary: 'Share a Google Maps link to the car on this channel',
+  })
   @ApiResponse({ status: 201, type: NavDestinationDto })
   async set(
     @Param('slug') slug: string,
@@ -35,7 +37,9 @@ export class NavRelayController {
   }
 
   @Get(':slug/latest')
-  @ApiOperation({ summary: 'Latest destination shared to the car on this channel' })
+  @ApiOperation({
+    summary: 'Latest destination shared to the car on this channel',
+  })
   @ApiResponse({ status: 200, type: NavDestinationDto })
   async latest(@Param('slug') slug: string): Promise<NavDestinationDto> {
     return this.navRelayService.latest(slug);

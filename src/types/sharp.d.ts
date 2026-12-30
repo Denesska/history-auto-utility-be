@@ -11,6 +11,6 @@
 // `import sharp = require('sharp')` actually gets at runtime. Only affects
 // types; nothing here is emitted.
 declare module 'sharp' {
-    import sharp = require('sharp/lib/index');
-    export = sharp;
+  import sharp = require('sharp/lib/index');
+  export = sharp;
 }

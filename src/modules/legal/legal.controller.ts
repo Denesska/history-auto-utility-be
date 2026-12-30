@@ -1,5 +1,18 @@
-import { Body, Controller, Get, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Scope } from '../../common/context/scope.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RequestWithUser } from '../auth/express-request.interface';
@@ -19,7 +32,10 @@ export class LegalController {
   constructor(private readonly legalService: LegalService) {}
 
   @Get('status')
-  @ApiOperation({ summary: "Current user's legal-acceptance status (current vs. accepted terms/privacy versions)" })
+  @ApiOperation({
+    summary:
+      "Current user's legal-acceptance status (current vs. accepted terms/privacy versions)",
+  })
   @ApiResponse({ status: 200, type: LegalStatusDto })
   getStatus(@Req() req: RequestWithUser): Promise<LegalStatusDto> {
     return this.legalService.getStatus(req.user.id);
@@ -27,11 +43,22 @@ export class LegalController {
 
   @Post('accept')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Accept the current terms + privacy policy versions' })
+  @ApiOperation({
+    summary: 'Accept the current terms + privacy policy versions',
+  })
   @ApiResponse({ status: 200, type: LegalStatusDto })
-  @ApiResponse({ status: 409, description: 'LEGAL_VERSION_OUTDATED — the accepted version is no longer current.' })
+  @ApiResponse({
+    status: 409,
+    description:
+      'LEGAL_VERSION_OUTDATED — the accepted version is no longer current.',
+  })
   accept(@Req() req, @Body() dto: AcceptLegalDto): Promise<LegalStatusDto> {
-    return this.legalService.accept(req.user.id, dto, this.extractIp(req), this.extractUserAgent(req));
+    return this.legalService.accept(
+      req.user.id,
+      dto,
+      this.extractIp(req),
+      this.extractUserAgent(req),
+    );
   }
 
   // The app is behind nginx (no `trust proxy` set on the Express app, so

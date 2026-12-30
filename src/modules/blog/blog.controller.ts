@@ -2,10 +2,27 @@ import { Scope } from '../../common/context/scope.decorator';
 import { Feature } from '../../common/features/feature.decorator';
 import {
   BadRequestException,
-  Body, Controller, Delete, Get, Param, Patch, Post, Put,
-  Query, Req, UploadedFile, UseGuards, UseInterceptors,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Req,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiConsumes,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { extname } from 'path';
@@ -18,14 +35,24 @@ import { UpdateBlogEntryDto } from './dto/update-blog-entry.dto';
 import { GetBlogEntriesDto } from './dto/get-blog-entries.dto';
 import { BlogEntryDto, VehicleCategoryDto } from './dto/blog-entry.dto';
 import { BlogSeriesService } from './blog-series.service';
-import { BlogSeriesDto, CreateBlogSeriesDto, GetBlogSeriesDto, RenameBlogSeriesDto } from './dto/blog-series.dto';
+import {
+  BlogSeriesDto,
+  CreateBlogSeriesDto,
+  GetBlogSeriesDto,
+  RenameBlogSeriesDto,
+} from './dto/blog-series.dto';
 import { JournalAssistService } from './ai/journal-assist.service';
 import { JournalQuotaService } from './ai/journal-quota.service';
-import { JournalAssistDto, JournalAssistResultDto, JournalQuotaDto } from './dto/journal-assist.dto';
+import {
+  JournalAssistDto,
+  JournalAssistResultDto,
+  JournalQuotaDto,
+} from './dto/journal-assist.dto';
 
 const blogImageStorage = diskStorage({
   destination: './uploads/blog',
-  filename: (_req, file, cb) => cb(null, `${uuid()}${extname(file.originalname)}`),
+  filename: (_req, file, cb) =>
+    cb(null, `${uuid()}${extname(file.originalname)}`),
 });
 
 const blogImageFilter = (_req: any, file: Express.Multer.File, cb: any) => {
@@ -52,15 +79,23 @@ export class BlogController {
   // Series and assistant routes must stay above `:id`.
 
   @Get('series')
-  @ApiOperation({ summary: "The user's journal series, optionally for one car" })
+  @ApiOperation({
+    summary: "The user's journal series, optionally for one car",
+  })
   @ApiResponse({ status: 200, type: [BlogSeriesDto] })
-  getSeries(@Req() req: RequestWithUser, @Query() filters: GetBlogSeriesDto): Promise<BlogSeriesDto[]> {
+  getSeries(
+    @Req() req: RequestWithUser,
+    @Query() filters: GetBlogSeriesDto,
+  ): Promise<BlogSeriesDto[]> {
     return this.seriesService.list(req.user.id, filters.car_id);
   }
 
   @Post('series')
   @ApiResponse({ status: 201, type: BlogSeriesDto })
-  createSeries(@Req() req: RequestWithUser, @Body() dto: CreateBlogSeriesDto): Promise<BlogSeriesDto> {
+  createSeries(
+    @Req() req: RequestWithUser,
+    @Body() dto: CreateBlogSeriesDto,
+  ): Promise<BlogSeriesDto> {
     return this.seriesService.create(req.user.id, dto);
   }
 
@@ -76,7 +111,10 @@ export class BlogController {
 
   @Delete('series/:id')
   @ApiOperation({ summary: 'Delete a series; its entries are kept' })
-  deleteSeries(@Param('id') id: string, @Req() req: RequestWithUser): Promise<void> {
+  deleteSeries(
+    @Param('id') id: string,
+    @Req() req: RequestWithUser,
+  ): Promise<void> {
     return this.seriesService.remove(Number(id), req.user.id);
   }
 
@@ -88,21 +126,32 @@ export class BlogController {
   }
 
   @Post('ai/assist')
-  @ApiOperation({ summary: 'Proposes a corrected, laid out or generated version of a draft. Saves nothing.' })
+  @ApiOperation({
+    summary:
+      'Proposes a corrected, laid out or generated version of a draft. Saves nothing.',
+  })
   @ApiResponse({ status: 201, type: JournalAssistResultDto })
-  assist(@Req() req: RequestWithUser, @Body() dto: JournalAssistDto): Promise<JournalAssistResultDto> {
+  assist(
+    @Req() req: RequestWithUser,
+    @Body() dto: JournalAssistDto,
+  ): Promise<JournalAssistResultDto> {
     return this.assistService.assist(req.user.id, dto);
   }
 
   @Post('images')
   @ApiOperation({ summary: 'Upload a blog image' })
   @ApiConsumes('multipart/form-data')
-  @ApiResponse({ status: 201, schema: { properties: { url: { type: 'string' } } } })
-  @UseInterceptors(FileInterceptor('file', {
-    storage: blogImageStorage,
-    fileFilter: blogImageFilter,
-    limits: { fileSize: 10 * 1024 * 1024 },
-  }))
+  @ApiResponse({
+    status: 201,
+    schema: { properties: { url: { type: 'string' } } },
+  })
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: blogImageStorage,
+      fileFilter: blogImageFilter,
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
   uploadImage(@UploadedFile() file: Express.Multer.File): { url: string } {
     if (!file) throw new BadRequestException('No file provided');
     return { url: `/uploads/blog/${file.filename}` };

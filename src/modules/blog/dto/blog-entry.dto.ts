@@ -69,7 +69,10 @@ export class BlogEntryDto {
   @ApiProperty({ example: false })
   is_pinned: boolean;
 
-  @ApiProperty({ example: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', nullable: true })
+  @ApiProperty({
+    example: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+    nullable: true,
+  })
   cover_gradient: string | null;
 
   @ApiProperty({ example: '/uploads/blog/cover.jpg', nullable: true })
@@ -96,7 +99,11 @@ export class BlogEntryDto {
   @ApiProperty({ nullable: true })
   series_title: string | null;
 
-  @ApiProperty({ type: [BlogSeriesPartDto], nullable: true, description: 'Oldest first; only on a single entry' })
+  @ApiProperty({
+    type: [BlogSeriesPartDto],
+    nullable: true,
+    description: 'Oldest first; only on a single entry',
+  })
   series_parts: BlogSeriesPartDto[] | null;
 
   @ApiProperty({ type: [BlogTagDto] })

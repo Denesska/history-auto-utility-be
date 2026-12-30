@@ -1,11 +1,11 @@
-import {IsOptional, IsString} from "class-validator";
+import { IsOptional, IsString } from 'class-validator';
 
 export class GetCarFilterDto {
-    // @IsOptional()
-    // @IsEnum(TaskStatus)
-    // status?: TaskStatus;
+  // @IsOptional()
+  // @IsEnum(TaskStatus)
+  // status?: TaskStatus;
 
-    @IsOptional()
-    @IsString()
-    search?: string;
+  @IsOptional()
+  @IsString()
+  search?: string;
 }

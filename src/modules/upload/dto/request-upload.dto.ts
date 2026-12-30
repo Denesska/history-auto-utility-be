@@ -1,13 +1,35 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsInt, IsOptional, IsPositive, IsString, MaxLength, Min } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsPositive,
+  IsString,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
-export const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const;
+export const ALLOWED_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+] as const;
 export type AllowedMimeType = (typeof ALLOWED_MIME_TYPES)[number];
 
 export const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10 MB
-export const MAX_PDF_SIZE = 20 * 1024 * 1024;   // 20 MB
+export const MAX_PDF_SIZE = 20 * 1024 * 1024; // 20 MB
 
-export const CONTEXT_TYPES = ['car', 'maintenance', 'maintenance_invoice', 'document', 'inspection', 'journal', 'trip_expense', 'trip_moment'] as const;
+export const CONTEXT_TYPES = [
+  'car',
+  'maintenance',
+  'maintenance_invoice',
+  'document',
+  'inspection',
+  'journal',
+  'trip_expense',
+  'trip_moment',
+] as const;
 export type ContextType = (typeof CONTEXT_TYPES)[number];
 
 export class RequestUploadDto {

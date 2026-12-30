@@ -10,7 +10,7 @@ import { SaleContractPdfService } from './sale-contract-pdf.service';
  * owns the endpoints.
  */
 @Module({
-    providers: [SaleContractPdfService],
-    exports: [SaleContractPdfService],
+  providers: [SaleContractPdfService],
+  exports: [SaleContractPdfService],
 })
 export class SaleContractPdfModule {}

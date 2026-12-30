@@ -15,7 +15,11 @@ describe('LocalUploadService', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'uploads-spec-'));
-    for (const folder of ['uploads/cars', 'uploads/blog', 'uploads/documents']) {
+    for (const folder of [
+      'uploads/cars',
+      'uploads/blog',
+      'uploads/documents',
+    ]) {
       mkdirSync(file(folder), { recursive: true });
     }
     jest.spyOn(process, 'cwd').mockReturnValue(root);
@@ -24,14 +28,17 @@ describe('LocalUploadService', () => {
 
     const count = jest.fn(async ({ where }) => {
       const [condition] = Object.values(where) as { contains: string }[];
-      return referenced.filter(url => url.includes(condition.contains)).length;
+      return referenced.filter((url) => url.includes(condition.contains))
+        .length;
     });
     const prisma = {
       carPhoto: { count },
       document: { count },
       blogImage: { count },
       blogEntry: { count },
-      $queryRaw: jest.fn(async (_sql: unknown, path: string) => [{ used: usedInEntryText.includes(path) }]),
+      $queryRaw: jest.fn(async (_sql: unknown, path: string) => [
+        { used: usedInEntryText.includes(path) },
+      ]),
     } as unknown as PrismaService;
     service = new LocalUploadService(prisma);
   });
@@ -45,7 +52,10 @@ describe('LocalUploadService', () => {
     create('uploads/cars/a.jpg');
     create('uploads/documents/b.pdf');
 
-    await service.removeUnreferenced(['/uploads/cars/a.jpg', 'https://api.example.test/uploads/documents/b.pdf?x=1']);
+    await service.removeUnreferenced([
+      '/uploads/cars/a.jpg',
+      'https://api.example.test/uploads/documents/b.pdf?x=1',
+    ]);
 
     expect(existsSync(file('uploads/cars/a.jpg'))).toBe(false);
     expect(existsSync(file('uploads/documents/b.pdf'))).toBe(false);
@@ -74,7 +84,12 @@ describe('LocalUploadService', () => {
     create('uploads/blog/b.png');
 
     await service.removeUnreferenced([
-      { blocks: [{ src: '/uploads/blog/a.jpg' }, { html: '<img src="/uploads/blog/b.png">' }] },
+      {
+        blocks: [
+          { src: '/uploads/blog/a.jpg' },
+          { html: '<img src="/uploads/blog/b.png">' },
+        ],
+      },
       null,
       undefined,
     ]);
@@ -101,21 +116,29 @@ describe('LocalUploadService', () => {
   });
 
   it('ignores a file that is already gone', async () => {
-    await expect(service.removeUnreferenced(['/uploads/cars/missing.jpg'])).resolves.toBeUndefined();
+    await expect(
+      service.removeUnreferenced(['/uploads/cars/missing.jpg']),
+    ).resolves.toBeUndefined();
   });
 
   it('keeps the file and does not throw when the reference check fails', async () => {
     create('uploads/cars/a.jpg');
-    jest.spyOn(service['prisma'].carPhoto, 'count').mockRejectedValue(new Error('db down'));
+    jest
+      .spyOn(service['prisma'].carPhoto, 'count')
+      .mockRejectedValue(new Error('db down'));
     jest.spyOn(service['logger'], 'error').mockImplementation(() => undefined);
 
-    await expect(service.removeUnreferenced(['/uploads/cars/a.jpg'])).resolves.toBeUndefined();
+    await expect(
+      service.removeUnreferenced(['/uploads/cars/a.jpg']),
+    ).resolves.toBeUndefined();
     expect(existsSync(file('uploads/cars/a.jpg'))).toBe(true);
   });
 
   it('tells local uploads apart from storage keys', () => {
     expect(isLocalUpload('/uploads/cars/a.jpg')).toBe(true);
-    expect(isLocalUpload('https://api.example.test/uploads/blog/a.jpg')).toBe(true);
+    expect(isLocalUpload('https://api.example.test/uploads/blog/a.jpg')).toBe(
+      true,
+    );
     expect(isLocalUpload('users/1/document/2/uploads/scan.pdf')).toBe(false);
   });
 });

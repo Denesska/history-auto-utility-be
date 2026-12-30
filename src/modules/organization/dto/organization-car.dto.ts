@@ -24,5 +24,6 @@ export class OrganizationCarDto {
   @ApiProperty({ nullable: true }) vin: string | null;
   @ApiProperty({ nullable: true }) year: number | null;
   /** The car's current driver (active `CarDriverAssignment`, `ended_at: null`), or `null` if the car has no driver assigned right now. */
-  @ApiProperty({ type: OrganizationCarDriverDto, nullable: true }) currentDriver: OrganizationCarDriverDto | null;
+  @ApiProperty({ type: OrganizationCarDriverDto, nullable: true })
+  currentDriver: OrganizationCarDriverDto | null;
 }

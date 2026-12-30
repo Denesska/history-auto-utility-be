@@ -1,4 +1,9 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { MaintenanceProfile } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MaintenanceProfileDto } from './dto/maintenance-profile.dto';
@@ -6,51 +11,83 @@ import { CarAccessService } from '../car-access/car-access.service';
 
 @Injectable()
 export class CarMaintenanceProfilesService {
-  constructor(private readonly prisma: PrismaService, private readonly carAccess: CarAccessService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly carAccess: CarAccessService,
+  ) {}
 
-  async getProfiles(carId: number, userId: number): Promise<MaintenanceProfileDto[]> {
+  async getProfiles(
+    carId: number,
+    userId: number,
+  ): Promise<MaintenanceProfileDto[]> {
     await this.assertCanSeeCar(carId, userId);
     const rows = await this.prisma.maintenanceProfile.findMany({
       where: { car_id: carId, user_id: userId },
       orderBy: { created_at: 'asc' },
     });
-    return rows.map(r => this.toDto(r));
+    return rows.map((r) => this.toDto(r));
   }
 
-  async createProfile(carId: number, userId: number, name: string): Promise<MaintenanceProfileDto> {
+  async createProfile(
+    carId: number,
+    userId: number,
+    name: string,
+  ): Promise<MaintenanceProfileDto> {
     await this.assertCanSeeCar(carId, userId);
     try {
-      const row = await this.prisma.maintenanceProfile.create({ data: { car_id: carId, user_id: userId, name } });
+      const row = await this.prisma.maintenanceProfile.create({
+        data: { car_id: carId, user_id: userId, name },
+      });
       return this.toDto(row);
     } catch (e) {
       if (e?.code === 'P2002') {
-        throw new ConflictException({ code: 'MAINTENANCE_PROFILE_NAME_CONFLICT', message: 'A profile with this name already exists for this car' });
+        throw new ConflictException({
+          code: 'MAINTENANCE_PROFILE_NAME_CONFLICT',
+          message: 'A profile with this name already exists for this car',
+        });
       }
       throw e;
     }
   }
 
-  async renameProfile(carId: number, userId: number, profileId: number, name: string): Promise<MaintenanceProfileDto> {
+  async renameProfile(
+    carId: number,
+    userId: number,
+    profileId: number,
+    name: string,
+  ): Promise<MaintenanceProfileDto> {
     await this.assertOwnsProfile(carId, userId, profileId);
     try {
-      const row = await this.prisma.maintenanceProfile.update({ where: { id: profileId }, data: { name } });
+      const row = await this.prisma.maintenanceProfile.update({
+        where: { id: profileId },
+        data: { name },
+      });
       return this.toDto(row);
     } catch (e) {
       if (e?.code === 'P2002') {
-        throw new ConflictException({ code: 'MAINTENANCE_PROFILE_NAME_CONFLICT', message: 'A profile with this name already exists for this car' });
+        throw new ConflictException({
+          code: 'MAINTENANCE_PROFILE_NAME_CONFLICT',
+          message: 'A profile with this name already exists for this car',
+        });
       }
       throw e;
     }
   }
 
-  async deleteProfile(carId: number, userId: number, profileId: number): Promise<void> {
+  async deleteProfile(
+    carId: number,
+    userId: number,
+    profileId: number,
+  ): Promise<void> {
     await this.assertOwnsProfile(carId, userId, profileId);
     // Cascades the profile's CarMaintenanceSetting rows (onDelete: Cascade in schema).
     await this.prisma.maintenanceProfile.delete({ where: { id: profileId } });
   }
 
   /** Every profile the user has across every car they own or have accepted access to. Used by bootstrap. */
-  async getAllByUser(userId: number): Promise<Record<number, MaintenanceProfileDto[]>> {
+  async getAllByUser(
+    userId: number,
+  ): Promise<Record<number, MaintenanceProfileDto[]>> {
     const carIds = await this.carAccess.getAccessibleCarIds(userId);
     const rows = await this.prisma.maintenanceProfile.findMany({
       where: { user_id: userId, car_id: { in: carIds } },
@@ -58,7 +95,7 @@ export class CarMaintenanceProfilesService {
     });
 
     const result: Record<number, MaintenanceProfileDto[]> = {};
-    rows.forEach(r => {
+    rows.forEach((r) => {
       if (!result[r.car_id]) result[r.car_id] = [];
       result[r.car_id].push(this.toDto(r));
     });
@@ -78,8 +115,15 @@ export class CarMaintenanceProfilesService {
   }
 
   /** A profile is per (car, user) — must belong to this exact pair to rename/delete it. */
-  private async assertOwnsProfile(carId: number, userId: number, profileId: number): Promise<void> {
-    const profile = await this.prisma.maintenanceProfile.findUnique({ where: { id: profileId }, select: { car_id: true, user_id: true } });
+  private async assertOwnsProfile(
+    carId: number,
+    userId: number,
+    profileId: number,
+  ): Promise<void> {
+    const profile = await this.prisma.maintenanceProfile.findUnique({
+      where: { id: profileId },
+      select: { car_id: true, user_id: true },
+    });
     if (!profile || profile.car_id !== carId || profile.user_id !== userId) {
       throw new NotFoundException('Maintenance profile not found');
     }

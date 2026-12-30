@@ -1,4 +1,10 @@
-import { MailLang, daysText, formatDate, renderEmailLayout, snoozeHintHtml } from './base-email.template';
+import {
+  MailLang,
+  daysText,
+  formatDate,
+  renderEmailLayout,
+  snoozeHintHtml,
+} from './base-email.template';
 import { RenderedEmail } from './car-share-invitation.template';
 
 /** SOON/DUE/OVERDUE come from the service plan; EXPIRY is a record's user-entered reminder date. */
@@ -29,36 +35,119 @@ export interface MaintenanceDueData {
 
 const CATEGORY_LABELS: Record<string, Record<MailLang, string>> = {
   OIL_CHANGE: { ro: 'Schimbul de ulei', en: 'Oil change', ru: 'Замена масла' },
-  BRAKE_SERVICE: { ro: 'Revizia frânelor', en: 'Brake service', ru: 'Обслуживание тормозов' },
-  TRANSMISSION_SERVICE: { ro: 'Revizia transmisiei', en: 'Transmission service', ru: 'Обслуживание трансмиссии' },
-  TIRE_SERVICE: { ro: 'Service-ul anvelopelor', en: 'Tire service', ru: 'Шиномонтаж' },
-  FLUID_SERVICE: { ro: 'Schimbul de lichide', en: 'Fluid service', ru: 'Замена технических жидкостей' },
-  ENGINE_SERVICE: { ro: 'Revizia motorului', en: 'Engine service', ru: 'Обслуживание двигателя' },
+  BRAKE_SERVICE: {
+    ro: 'Revizia frânelor',
+    en: 'Brake service',
+    ru: 'Обслуживание тормозов',
+  },
+  TRANSMISSION_SERVICE: {
+    ro: 'Revizia transmisiei',
+    en: 'Transmission service',
+    ru: 'Обслуживание трансмиссии',
+  },
+  TIRE_SERVICE: {
+    ro: 'Service-ul anvelopelor',
+    en: 'Tire service',
+    ru: 'Шиномонтаж',
+  },
+  FLUID_SERVICE: {
+    ro: 'Schimbul de lichide',
+    en: 'Fluid service',
+    ru: 'Замена технических жидкостей',
+  },
+  ENGINE_SERVICE: {
+    ro: 'Revizia motorului',
+    en: 'Engine service',
+    ru: 'Обслуживание двигателя',
+  },
   INSPECTION: { ro: 'Inspecția', en: 'Inspection', ru: 'Осмотр' },
-  BATTERY_SERVICE: { ro: 'Service-ul bateriei', en: 'Battery service', ru: 'Обслуживание аккумулятора' },
-  FILTER_SERVICE: { ro: 'Schimbul de filtre', en: 'Filter service', ru: 'Замена фильтров' },
-  LIGHT_SERVICE: { ro: 'Service-ul farurilor', en: 'Light service', ru: 'Обслуживание фар' },
+  BATTERY_SERVICE: {
+    ro: 'Service-ul bateriei',
+    en: 'Battery service',
+    ru: 'Обслуживание аккумулятора',
+  },
+  FILTER_SERVICE: {
+    ro: 'Schimbul de filtre',
+    en: 'Filter service',
+    ru: 'Замена фильтров',
+  },
+  LIGHT_SERVICE: {
+    ro: 'Service-ul farurilor',
+    en: 'Light service',
+    ru: 'Обслуживание фар',
+  },
   COMBUSTIBIL: { ro: 'Alimentarea', en: 'Refuelling', ru: 'Заправка' },
-  OTHER: { ro: 'Lucrarea de întreținere', en: 'Maintenance job', ru: 'Работа по обслуживанию' },
+  OTHER: {
+    ro: 'Lucrarea de întreținere',
+    en: 'Maintenance job',
+    ru: 'Работа по обслуживанию',
+  },
 };
 
 const ITEM_LABELS: Record<string, Record<MailLang, string>> = {
-  ENGINE_OIL: { ro: 'Schimbul de ulei și filtru', en: 'Engine oil and filter change', ru: 'Замена масла и фильтра' },
-  AIR_FILTER: { ro: 'Filtrul de aer', en: 'Air filter', ru: 'Воздушный фильтр' },
-  CABIN_FILTER: { ro: 'Filtrul de habitaclu', en: 'Cabin filter', ru: 'Салонный фильтр' },
-  FUEL_FILTER: { ro: 'Filtrul de combustibil', en: 'Fuel filter', ru: 'Топливный фильтр' },
-  GEARBOX_OIL: { ro: 'Uleiul din cutia de viteze', en: 'Gearbox oil', ru: 'Масло в коробке передач' },
-  DIFFERENTIAL_OIL: { ro: 'Uleiul din diferențial', en: 'Differential oil', ru: 'Масло в дифференциале' },
-  BRAKE_FLUID: { ro: 'Lichidul de frână', en: 'Brake fluid', ru: 'Тормозная жидкость' },
-  COOLANT: { ro: 'Lichidul de răcire', en: 'Coolant', ru: 'Охлаждающая жидкость' },
-  POWER_STEERING_FLUID: { ro: 'Lichidul de servodirecție', en: 'Power steering fluid', ru: 'Жидкость гидроусилителя руля' },
-  AC_SERVICE: { ro: 'Service-ul aerului condiționat', en: 'A/C service', ru: 'Обслуживание кондиционера' },
+  ENGINE_OIL: {
+    ro: 'Schimbul de ulei și filtru',
+    en: 'Engine oil and filter change',
+    ru: 'Замена масла и фильтра',
+  },
+  AIR_FILTER: {
+    ro: 'Filtrul de aer',
+    en: 'Air filter',
+    ru: 'Воздушный фильтр',
+  },
+  CABIN_FILTER: {
+    ro: 'Filtrul de habitaclu',
+    en: 'Cabin filter',
+    ru: 'Салонный фильтр',
+  },
+  FUEL_FILTER: {
+    ro: 'Filtrul de combustibil',
+    en: 'Fuel filter',
+    ru: 'Топливный фильтр',
+  },
+  GEARBOX_OIL: {
+    ro: 'Uleiul din cutia de viteze',
+    en: 'Gearbox oil',
+    ru: 'Масло в коробке передач',
+  },
+  DIFFERENTIAL_OIL: {
+    ro: 'Uleiul din diferențial',
+    en: 'Differential oil',
+    ru: 'Масло в дифференциале',
+  },
+  BRAKE_FLUID: {
+    ro: 'Lichidul de frână',
+    en: 'Brake fluid',
+    ru: 'Тормозная жидкость',
+  },
+  COOLANT: {
+    ro: 'Lichidul de răcire',
+    en: 'Coolant',
+    ru: 'Охлаждающая жидкость',
+  },
+  POWER_STEERING_FLUID: {
+    ro: 'Lichidul de servodirecție',
+    en: 'Power steering fluid',
+    ru: 'Жидкость гидроусилителя руля',
+  },
+  AC_SERVICE: {
+    ro: 'Service-ul aerului condiționat',
+    en: 'A/C service',
+    ru: 'Обслуживание кондиционера',
+  },
   TIRES: { ro: 'Vârsta anvelopelor', en: 'Tyre age', ru: 'Возраст шин' },
-  INSPECTION: { ro: 'Inspecția tehnică', en: 'Technical inspection', ru: 'Технический осмотр' },
+  INSPECTION: {
+    ro: 'Inspecția tehnică',
+    en: 'Technical inspection',
+    ru: 'Технический осмотр',
+  },
   TIMING_BELT: { ro: 'Distribuție', en: 'Timing belt', ru: 'Ремень ГРМ' },
 };
 
-export function maintenanceCategoryLabel(category: string, lang: MailLang): string {
+export function maintenanceCategoryLabel(
+  category: string,
+  lang: MailLang,
+): string {
   return (CATEGORY_LABELS[category] ?? CATEGORY_LABELS.OTHER)[lang];
 }
 
@@ -75,7 +164,8 @@ function daysPhrase(days: number, lang: MailLang): string {
 /** Russian variant of whenPhrase; kept separate because the sentence order differs from en/ro. Neutral gender throughout. */
 function whenPhraseRu(data: MaintenanceDueData): string {
   if (data.stage === 'DUE') return 'подошло время обслуживания';
-  if (data.stage === 'OVERDUE') return `просрочено на ${daysText(data.overdueDays ?? 0, 'ru')}`;
+  if (data.stage === 'OVERDUE')
+    return `просрочено на ${daysText(data.overdueDays ?? 0, 'ru')}`;
   if (data.stage === 'EXPIRY') {
     const d = data.daysLeft ?? 0;
     if (d < 0) return 'дата напоминания была вчера';
@@ -83,12 +173,16 @@ function whenPhraseRu(data: MaintenanceDueData): string {
     return `дата напоминания ${daysPhrase(d, 'ru')}`;
   }
   // SOON
-  if (data.soonBy === 'oil') return 'скоро обслуживание: при следующей замене масла';
+  if (data.soonBy === 'oil')
+    return 'скоро обслуживание: при следующей замене масла';
   const parts: string[] = [];
   if (data.soonBy !== 'km' && data.daysLeft != null) {
-    parts.push(data.daysLeft <= 0 ? 'сегодня' : daysPhrase(data.daysLeft, 'ru'));
+    parts.push(
+      data.daysLeft <= 0 ? 'сегодня' : daysPhrase(data.daysLeft, 'ru'),
+    );
   }
-  if (data.soonBy !== 'date' && data.kmRemaining != null) parts.push(`~${roundKm(data.kmRemaining)} км`);
+  if (data.soonBy !== 'date' && data.kmRemaining != null)
+    parts.push(`~${roundKm(data.kmRemaining)} км`);
   const when = parts.join(' / ');
   return `скоро обслуживание: ${data.soonBy === 'km' ? 'через ' : ''}${when}`;
 }
@@ -100,21 +194,39 @@ function whenPhrase(data: MaintenanceDueData, lang: MailLang): string {
   if (data.stage === 'DUE') return en ? 'is due now' : 'a ajuns la scadență';
   if (data.stage === 'OVERDUE') {
     const d = data.overdueDays ?? 0;
-    return en ? `is overdue by ${daysText(d, 'en')}` : `are o întârziere de ${daysText(d, 'ro')}`;
+    return en
+      ? `is overdue by ${daysText(d, 'en')}`
+      : `are o întârziere de ${daysText(d, 'ro')}`;
   }
   if (data.stage === 'EXPIRY') {
     const d = data.daysLeft ?? 0;
-    if (d < 0) return en ? 'had its reminder date yesterday' : 'a avut data de reminder ieri';
-    if (d === 0) return en ? 'has its reminder date today' : 'are data de reminder astăzi';
-    return en ? `has its reminder date ${daysPhrase(d, lang)}` : `are data de reminder ${daysPhrase(d, lang)}`;
+    if (d < 0)
+      return en
+        ? 'had its reminder date yesterday'
+        : 'a avut data de reminder ieri';
+    if (d === 0)
+      return en ? 'has its reminder date today' : 'are data de reminder astăzi';
+    return en
+      ? `has its reminder date ${daysPhrase(d, lang)}`
+      : `are data de reminder ${daysPhrase(d, lang)}`;
   }
   // SOON
-  if (data.soonBy === 'oil') return en ? 'is due at the next oil change' : 'ajunge la scadență la următorul schimb de ulei';
+  if (data.soonBy === 'oil')
+    return en
+      ? 'is due at the next oil change'
+      : 'ajunge la scadență la următorul schimb de ulei';
   const parts: string[] = [];
   if (data.soonBy !== 'km' && data.daysLeft != null) {
-    parts.push(data.daysLeft <= 0 ? (en ? 'today' : 'astăzi') : daysPhrase(data.daysLeft, lang));
+    parts.push(
+      data.daysLeft <= 0
+        ? en
+          ? 'today'
+          : 'astăzi'
+        : daysPhrase(data.daysLeft, lang),
+    );
   }
-  if (data.soonBy !== 'date' && data.kmRemaining != null) parts.push(`~${roundKm(data.kmRemaining)} km`);
+  if (data.soonBy !== 'date' && data.kmRemaining != null)
+    parts.push(`~${roundKm(data.kmRemaining)} km`);
   const kmOnly = data.soonBy === 'km';
   const when = parts.join(' / ');
   if (en) return `is due ${kmOnly ? 'in ' : ''}${when}`;
@@ -123,8 +235,11 @@ function whenPhrase(data: MaintenanceDueData, lang: MailLang): string {
 
 /** The thing the reminder is about: the category name, or the record's own description for an OTHER record date. */
 function subject(data: MaintenanceDueData, lang: MailLang): string {
-  if (data.stage === 'EXPIRY' && data.reminderTitle?.trim()) return data.reminderTitle.trim();
-  return data.stage === 'EXPIRY' && data.category === 'OTHER' && data.description
+  if (data.stage === 'EXPIRY' && data.reminderTitle?.trim())
+    return data.reminderTitle.trim();
+  return data.stage === 'EXPIRY' &&
+    data.category === 'OTHER' &&
+    data.description
     ? data.description
     : data.item && ITEM_LABELS[data.item]
       ? ITEM_LABELS[data.item][lang]
@@ -133,16 +248,24 @@ function subject(data: MaintenanceDueData, lang: MailLang): string {
 
 /** User-entered text (reminder title) goes into HTML emails. */
 function escHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function sentence(data: MaintenanceDueData, lang: MailLang): string {
-  if (lang === 'ru') return `${subject(data, lang)} для ${data.carLabel} — ${whenPhrase(data, lang)}`;
+  if (lang === 'ru')
+    return `${subject(data, lang)} для ${data.carLabel} — ${whenPhrase(data, lang)}`;
   return `${subject(data, lang)} ${lang === 'ro' ? 'pentru' : 'for'} ${data.carLabel} ${whenPhrase(data, lang)}`;
 }
 
 /** Short one-line text for push notifications. */
-export function maintenanceDuePushText(lang: MailLang, data: MaintenanceDueData): { title: string; body: string } {
+export function maintenanceDuePushText(
+  lang: MailLang,
+  data: MaintenanceDueData,
+): { title: string; body: string } {
   if (lang === 'ru') {
     const ruTitle =
       data.stage === 'EXPIRY'
@@ -157,16 +280,27 @@ export function maintenanceDuePushText(lang: MailLang, data: MaintenanceDueData)
   const ro = lang === 'ro';
   const title =
     data.stage === 'EXPIRY'
-      ? ro ? 'Reminder întreținere' : 'Maintenance reminder'
+      ? ro
+        ? 'Reminder întreținere'
+        : 'Maintenance reminder'
       : data.stage === 'SOON'
-        ? ro ? 'Revizie în curând' : 'Maintenance due soon'
+        ? ro
+          ? 'Revizie în curând'
+          : 'Maintenance due soon'
         : data.stage === 'DUE'
-          ? ro ? 'Revizie scadentă' : 'Maintenance due'
-          : ro ? 'Revizie întârziată' : 'Maintenance overdue';
+          ? ro
+            ? 'Revizie scadentă'
+            : 'Maintenance due'
+          : ro
+            ? 'Revizie întârziată'
+            : 'Maintenance overdue';
   return { title, body: sentence(data, lang) };
 }
 
-export function maintenanceDueEmail(lang: MailLang, data: MaintenanceDueData & { appUrl: string }): RenderedEmail {
+export function maintenanceDueEmail(
+  lang: MailLang,
+  data: MaintenanceDueData & { appUrl: string },
+): RenderedEmail {
   const line = sentence(data, lang);
   const dateStr = data.nextDueDate ? formatDate(data.nextDueDate, lang) : null;
 

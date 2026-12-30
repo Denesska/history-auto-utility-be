@@ -46,7 +46,11 @@ function cellText(v: unknown): string {
   if (v instanceof Date) return v.toISOString();
   if (typeof v === 'object') {
     const o = v as any;
-    if (Array.isArray(o.richText)) return o.richText.map((r: any) => r.text ?? '').join('').trim();
+    if (Array.isArray(o.richText))
+      return o.richText
+        .map((r: any) => r.text ?? '')
+        .join('')
+        .trim();
     if (o.result !== undefined) return cellText(o.result);
     if (o.text !== undefined) return cellText(o.text);
     return '';
@@ -85,10 +89,16 @@ function parseSoc(v: unknown): number | null {
   return n >= 0 && n <= 1 ? Math.round(n * 1000) / 1000 : null;
 }
 
-function parseAmount(v: unknown): { value: number | null; currency: string | null } {
+function parseAmount(v: unknown): {
+  value: number | null;
+  currency: string | null;
+} {
   if (typeof v === 'number') return { value: v, currency: null };
   const s = cellText(v);
-  return { value: firstNumber(s), currency: s.match(/[A-Za-z]{3}/)?.[0]?.toUpperCase() ?? null };
+  return {
+    value: firstNumber(s),
+    currency: s.match(/[A-Za-z]{3}/)?.[0]?.toUpperCase() ?? null,
+  };
 }
 
 function parseDurationMinutes(v: unknown): number | null {
@@ -105,15 +115,37 @@ function parseDurationMinutes(v: unknown): number | null {
 /** Offset (ms) of Europe/Bucharest from UTC at the given UTC instant. */
 function zoneOffsetMs(utcMs: number): number {
   const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: TIME_ZONE, hourCycle: 'h23',
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    timeZone: TIME_ZONE,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
   }).formatToParts(new Date(utcMs));
-  const g = (t: string) => Number(parts.find(p => p.type === t)!.value);
-  return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')) - Math.floor(utcMs / 1000) * 1000;
+  const g = (t: string) => Number(parts.find((p) => p.type === t)!.value);
+  return (
+    Date.UTC(
+      g('year'),
+      g('month') - 1,
+      g('day'),
+      g('hour'),
+      g('minute'),
+      g('second'),
+    ) -
+    Math.floor(utcMs / 1000) * 1000
+  );
 }
 
 /** Wall-clock time in Europe/Bucharest -> the real instant. */
-export function bucharestLocalToDate(y: number, mo: number, d: number, h: number, mi: number): Date {
+export function bucharestLocalToDate(
+  y: number,
+  mo: number,
+  d: number,
+  h: number,
+  mi: number,
+): Date {
   const naive = Date.UTC(y, mo - 1, d, h, mi);
   let utc = naive - zoneOffsetMs(naive);
   utc = naive - zoneOffsetMs(utc); // second pass settles DST edges
@@ -124,23 +156,39 @@ export function bucharestLocalToDate(y: number, mo: number, d: number, h: number
 export function parseBmwDateTime(v: unknown): Date | null {
   if (v instanceof Date) {
     // exceljs yields native dates as UTC-of-the-serial; treat their wall clock as Bucharest local.
-    return bucharestLocalToDate(v.getUTCFullYear(), v.getUTCMonth() + 1, v.getUTCDate(), v.getUTCHours(), v.getUTCMinutes());
+    return bucharestLocalToDate(
+      v.getUTCFullYear(),
+      v.getUTCMonth() + 1,
+      v.getUTCDate(),
+      v.getUTCHours(),
+      v.getUTCMinutes(),
+    );
   }
   const s = cellText(v);
-  const m = s.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})(?:[\s,T]+(\d{1,2})[:.](\d{2})(?::\d{2})?\s*([ap])\.?\s*m\.?)?(?:[\s,T]+(\d{1,2})[:.](\d{2}))?/i)
-    ?? null;
+  const m =
+    s.match(
+      /^(\d{1,2})[./](\d{1,2})[./](\d{4})(?:[\s,T]+(\d{1,2})[:.](\d{2})(?::\d{2})?\s*([ap])\.?\s*m\.?)?(?:[\s,T]+(\d{1,2})[:.](\d{2}))?/i,
+    ) ?? null;
   if (!m) return null;
-  const day = +m[1], month = +m[2], year = +m[3];
-  let hour = 0, min = 0;
+  const day = +m[1],
+    month = +m[2],
+    year = +m[3];
+  let hour = 0,
+    min = 0;
   if (m[4] !== undefined) {
-    hour = +m[4]; min = +m[5];
+    hour = +m[4];
+    min = +m[5];
     const pm = m[6].toLowerCase() === 'p';
-    if (hour > 12 || hour < 1) { /* 24h value with stray marker: keep */ } else if (pm && hour < 12) hour += 12;
+    if (hour > 12 || hour < 1) {
+      /* 24h value with stray marker: keep */
+    } else if (pm && hour < 12) hour += 12;
     else if (!pm && hour === 12) hour = 0;
   } else if (m[7] !== undefined) {
-    hour = +m[7]; min = +m[8];
+    hour = +m[7];
+    min = +m[8];
   }
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || min > 59) return null;
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || min > 59)
+    return null;
   return bucharestLocalToDate(year, month, day, hour, min);
 }
 
@@ -153,7 +201,13 @@ async function normalizePackage(buffer: Buffer): Promise<Buffer> {
   for (const name of Object.keys(zip.files)) {
     if (!/\.(xml|rels)$/i.test(name)) continue;
     const text = await zip.file(name)!.async('string');
-    zip.file(name, text.replace(/^\uFEFF/, '').replace(/<(\/?)x:/g, '<$1').replace(/xmlns:x=/g, 'xmlns='));
+    zip.file(
+      name,
+      text
+        .replace(/^\uFEFF/, '')
+        .replace(/<(\/?)x:/g, '<$1')
+        .replace(/xmlns:x=/g, 'xmlns='),
+    );
   }
   return zip.generateAsync({ type: 'nodebuffer' });
 }
@@ -180,7 +234,9 @@ async function loadSheet(buffer: Buffer): Promise<ExcelJS.Worksheet> {
 
 // ---------------------------------------------------------------- main parser
 
-export async function parseBmwChargingFile(buffer: Buffer): Promise<BmwParsedFile> {
+export async function parseBmwChargingFile(
+  buffer: Buffer,
+): Promise<BmwParsedFile> {
   const sheet = await loadSheet(buffer);
 
   // Header block (rows 1..6): B2 period, B4 "I3 (+ REX) (*************1160)".
@@ -204,7 +260,13 @@ export async function parseBmwChargingFile(buffer: Buffer): Promise<BmwParsedFil
     const plugged = parseBmwDateTime(a);
     if (!plugged) {
       // Header rows and the footer disclaimer are not data; a half-filled row (date-like text we can't parse) is.
-      if (sawDataRow && cellText(a) && cellText(a).length < 40 && /\d/.test(cellText(a))) skipped++;
+      if (
+        sawDataRow &&
+        cellText(a) &&
+        cellText(a).length < 40 &&
+        /\d/.test(cellText(a))
+      )
+        skipped++;
       return;
     }
     sawDataRow = true;
@@ -218,19 +280,34 @@ export async function parseBmwChargingFile(buffer: Buffer): Promise<BmwParsedFil
       mileage: parseOdometer(c(2)),
       soc_start: parseSoc(c(3)),
       soc_end: parseSoc(c(5)),
-      location_name: cellText(c(6)) && !isMissingToken(cellText(c(6))) ? cellText(c(6)) : null,
-      address: cellText(c(7)) && !isMissingToken(cellText(c(7))) ? cellText(c(7)) : null,
+      location_name:
+        cellText(c(6)) && !isMissingToken(cellText(c(6)))
+          ? cellText(c(6))
+          : null,
+      address:
+        cellText(c(7)) && !isMissingToken(cellText(c(7)))
+          ? cellText(c(7))
+          : null,
       energy_kwh: energy.value,
       cost: cost.value,
       currency: cost.currency ?? 'RON',
-      tariff_per_kwh: isMissingToken(tariffText) ? null : firstNumber(tariffText),
+      tariff_per_kwh: isMissingToken(tariffText)
+        ? null
+        : firstNumber(tariffText),
       duration_minutes: parseDurationMinutes(c(14)),
     });
   });
 
   if (!rows.length) throw bmwError(BMW_IMPORT_NO_ROWS);
-  if (rows.length > BMW_IMPORT_MAX_ROWS) throw bmwError(BMW_IMPORT_INVALID_FILE);
-  return { file_vin_suffix, file_car_label, period_label, rows, skipped_rows: skipped };
+  if (rows.length > BMW_IMPORT_MAX_ROWS)
+    throw bmwError(BMW_IMPORT_INVALID_FILE);
+  return {
+    file_vin_suffix,
+    file_car_label,
+    period_label,
+    rows,
+    skipped_rows: skipped,
+  };
 }
 
 // ---------------------------------------------------------------- estimation
@@ -248,7 +325,8 @@ function median(values: number[]): number | null {
 /** Sessions that charged nothing (0 kWh, no SoC gain, or a 0-minute plug-in with no data) — not worth importing. */
 export function isNoEnergySession(r: BmwParsedRow): boolean {
   if (r.energy_kwh != null) return r.energy_kwh < 0.5;
-  if (r.soc_start != null && r.soc_end != null) return r.soc_end - r.soc_start < 0.02;
+  if (r.soc_start != null && r.soc_end != null)
+    return r.soc_end - r.soc_start < 0.02;
   return r.duration_minutes === 0;
 }
 
@@ -259,11 +337,20 @@ export interface BmwEstimatedRow extends BmwParsedRow {
 }
 
 /** Battery capacity = median(energy / ΔSoC) over rows with energy and ΔSoC >= 0.2; `override` wins when given. */
-export function estimateBatteryCapacity(rows: BmwParsedRow[], override?: number | null): number | null {
+export function estimateBatteryCapacity(
+  rows: BmwParsedRow[],
+  override?: number | null,
+): number | null {
   if (override != null && override > 0) return override;
   const samples: number[] = [];
   for (const r of rows) {
-    if (r.energy_kwh == null || r.energy_kwh <= 0 || r.soc_start == null || r.soc_end == null) continue;
+    if (
+      r.energy_kwh == null ||
+      r.energy_kwh <= 0 ||
+      r.soc_start == null ||
+      r.soc_end == null
+    )
+      continue;
     const d = r.soc_end - r.soc_start;
     if (d >= 0.2) samples.push(r.energy_kwh / d);
   }
@@ -271,17 +358,27 @@ export function estimateBatteryCapacity(rows: BmwParsedRow[], override?: number 
   return m == null ? null : round1(m);
 }
 
-export function estimateRows(rows: BmwParsedRow[], capacity: number | null): BmwEstimatedRow[] {
-  const ratios = rows.filter(r => r.cost != null && r.energy_kwh != null && r.energy_kwh > 0).map(r => r.cost! / r.energy_kwh!);
+export function estimateRows(
+  rows: BmwParsedRow[],
+  capacity: number | null,
+): BmwEstimatedRow[] {
+  const ratios = rows
+    .filter((r) => r.cost != null && r.energy_kwh != null && r.energy_kwh > 0)
+    .map((r) => r.cost! / r.energy_kwh!);
   const fallbackTariff = median(ratios);
-  return rows.map(r => {
-    const delta = r.soc_start != null && r.soc_end != null ? r.soc_end - r.soc_start : null;
+  return rows.map((r) => {
+    const delta =
+      r.soc_start != null && r.soc_end != null ? r.soc_end - r.soc_start : null;
     const estimated_energy_kwh =
-      r.energy_kwh == null && capacity != null && delta != null && delta > 0 ? round1(delta * capacity) : null;
+      r.energy_kwh == null && capacity != null && delta != null && delta > 0
+        ? round1(delta * capacity)
+        : null;
     const tariff = r.tariff_per_kwh ?? fallbackTariff;
     const energyForCost = r.energy_kwh ?? estimated_energy_kwh;
     const estimated_cost =
-      r.cost == null && energyForCost != null && tariff != null ? round2(energyForCost * tariff) : null;
+      r.cost == null && energyForCost != null && tariff != null
+        ? round2(energyForCost * tariff)
+        : null;
     const missing: BmwMissingField[] = [];
     if (r.energy_kwh == null) missing.push('energy_kwh');
     if (r.cost == null) missing.push('cost');

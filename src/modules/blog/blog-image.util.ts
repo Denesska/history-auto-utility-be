@@ -17,7 +17,10 @@ const EXTENSIONS: Record<string, string> = {
  * Stores an image as a local journal upload (same folder and `<uuid>.<ext>` naming as POST /blog/images)
  * and returns its `/uploads/blog/...` URL. Formats the journal does not accept (e.g. HEIC) become JPEG.
  */
-export async function saveBlogImage(data: Buffer, mimeType: string): Promise<string> {
+export async function saveBlogImage(
+  data: Buffer,
+  mimeType: string,
+): Promise<string> {
   let ext = EXTENSIONS[mimeType.toLowerCase()];
   let body = data;
   if (!ext) {
