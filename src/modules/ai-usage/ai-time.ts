@@ -4,11 +4,22 @@ const TZ = 'Europe/Bucharest';
 function tzOffsetMs(at: Date): number {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', {
-      timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
-      hour: 'numeric', minute: 'numeric', second: 'numeric',
-    }).formatToParts(at).map(x => [x.type, Number(x.value)]),
+      timeZone: TZ,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    })
+      .formatToParts(at)
+      .map((x) => [x.type, Number(x.value)]),
   );
-  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(at.getTime() / 1000) * 1000;
+  return (
+    Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) -
+    Math.floor(at.getTime() / 1000) * 1000
+  );
 }
 
 /** UTC instant of 00:00 Europe/Bucharest on the given local calendar date (month 0-based, overflow allowed). */
@@ -21,8 +32,14 @@ function localMidnight(year: number, month: number, day: number): Date {
 
 function localParts(at: Date): { y: number; m: number; d: number } {
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: 'numeric', day: 'numeric' })
-      .formatToParts(at).map(x => [x.type, Number(x.value)]),
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: TZ,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+    })
+      .formatToParts(at)
+      .map((x) => [x.type, Number(x.value)]),
   );
   return { y: p.year, m: p.month - 1, d: p.day };
 }

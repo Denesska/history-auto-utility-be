@@ -39,13 +39,25 @@ export class ActivityService implements OnModuleDestroy {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  record(userId: number, platform: ClientPlatform | null, appVersion: string | null, appBuild: number | null = null): void {
+  record(
+    userId: number,
+    platform: ClientPlatform | null,
+    appVersion: string | null,
+    appBuild: number | null = null,
+  ): void {
     const now = new Date();
     if ((platform === 'android' || platform === 'ios') && appVersion) {
       const installKey = `${userId}:${platform}`;
       const previous = this._installs.get(installKey);
-      const build = appBuild ?? (previous?.version === appVersion ? previous.build : null);
-      this._installs.set(installKey, { userId, platform, version: appVersion, build, lastSeen: now });
+      const build =
+        appBuild ?? (previous?.version === appVersion ? previous.build : null);
+      this._installs.set(installKey, {
+        userId,
+        platform,
+        version: appVersion,
+        build,
+        lastSeen: now,
+      });
     }
     const day = localDay(now);
     const key = `${userId}:${day}`;
@@ -56,7 +68,15 @@ export class ActivityService implements OnModuleDestroy {
       entry.platform = platform ?? entry.platform;
       entry.appVersion = appVersion ?? entry.appVersion;
     } else {
-      this._pending.set(key, { userId, day, requests: 1, firstSeen: now, lastSeen: now, platform, appVersion });
+      this._pending.set(key, {
+        userId,
+        day,
+        requests: 1,
+        firstSeen: now,
+        lastSeen: now,
+        platform,
+        appVersion,
+      });
     }
   }
 
@@ -69,9 +89,14 @@ export class ActivityService implements OnModuleDestroy {
 
     try {
       await this.prisma.$transaction([
-        ...batch.map(e =>
+        ...batch.map((e) =>
           this.prisma.userActivityDay.upsert({
-            where: { user_id_date: { user_id: e.userId, date: new Date(`${e.day}T00:00:00Z`) } },
+            where: {
+              user_id_date: {
+                user_id: e.userId,
+                date: new Date(`${e.day}T00:00:00Z`),
+              },
+            },
             create: {
               user_id: e.userId,
               date: new Date(`${e.day}T00:00:00Z`),
@@ -89,9 +114,15 @@ export class ActivityService implements OnModuleDestroy {
             },
           }),
         ),
-        ...batch.map(e =>
+        ...batch.map((e) =>
           this.prisma.user.updateMany({
-            where: { id: e.userId, OR: [{ last_active_at: null }, { last_active_at: { lt: e.lastSeen } }] },
+            where: {
+              id: e.userId,
+              OR: [
+                { last_active_at: null },
+                { last_active_at: { lt: e.lastSeen } },
+              ],
+            },
             data: { last_active_at: e.lastSeen },
           }),
         ),
@@ -99,7 +130,9 @@ export class ActivityService implements OnModuleDestroy {
     } catch (err) {
       // A user deleted between the hit and the flush fails the FK — drop the
       // batch rather than retrying forever; it's analytics, not data.
-      this._logger.warn(`activity flush failed (${batch.length} entries dropped): ${(err as Error)?.message}`);
+      this._logger.warn(
+        `activity flush failed (${batch.length} entries dropped): ${(err as Error)?.message}`,
+      );
     }
   }
 
@@ -112,12 +145,26 @@ export class ActivityService implements OnModuleDestroy {
     for (const e of batch) {
       try {
         await this.prisma.appInstallation.upsert({
-          where: { user_id_platform: { user_id: e.userId, platform: e.platform } },
-          create: { user_id: e.userId, platform: e.platform, app_version: e.version, app_build: e.build, last_seen_at: e.lastSeen },
-          update: { app_version: e.version, last_seen_at: e.lastSeen, ...(e.build ? { app_build: e.build } : {}) },
+          where: {
+            user_id_platform: { user_id: e.userId, platform: e.platform },
+          },
+          create: {
+            user_id: e.userId,
+            platform: e.platform,
+            app_version: e.version,
+            app_build: e.build,
+            last_seen_at: e.lastSeen,
+          },
+          update: {
+            app_version: e.version,
+            last_seen_at: e.lastSeen,
+            ...(e.build ? { app_build: e.build } : {}),
+          },
         });
       } catch (err) {
-        this._logger.warn(`app version flush failed for user=${e.userId}: ${(err as Error)?.message}`);
+        this._logger.warn(
+          `app version flush failed for user=${e.userId}: ${(err as Error)?.message}`,
+        );
       }
     }
   }

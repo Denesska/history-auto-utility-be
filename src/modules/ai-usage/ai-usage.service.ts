@@ -3,11 +3,25 @@ import { AiSettings, NotificationType, Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { AiBlockReason, AiFeature, AiProvider, AiUsageStatus } from './ai-features';
+import {
+  AiBlockReason,
+  AiFeature,
+  AiProvider,
+  AiUsageStatus,
+} from './ai-features';
 import { estimateCostUsd } from './ai-pricing';
-import { startOfDay, startOfMonth, startOfNextDay, startOfNextMonth } from './ai-time';
+import {
+  startOfDay,
+  startOfMonth,
+  startOfNextDay,
+  startOfNextMonth,
+} from './ai-time';
 
-export type QuotaBlocked = { allowed: false; reason: AiBlockReason; retryAt: Date | null };
+export type QuotaBlocked = {
+  allowed: false;
+  reason: AiBlockReason;
+  retryAt: Date | null;
+};
 export type QuotaResult = { allowed: true } | QuotaBlocked;
 
 export interface RecordUsageInput {
@@ -55,10 +69,17 @@ export class AiUsageService {
   // ---- settings -------------------------------------------------------
 
   async getSettings(): Promise<AiSettings> {
-    if (this.settingsCache && Date.now() - this.settingsCache.at < SETTINGS_TTL_MS) {
+    if (
+      this.settingsCache &&
+      Date.now() - this.settingsCache.at < SETTINGS_TTL_MS
+    ) {
       return this.settingsCache.value;
     }
-    const value = await this.prisma.aiSettings.upsert({ where: { id: 1 }, create: { id: 1 }, update: {} });
+    const value = await this.prisma.aiSettings.upsert({
+      where: { id: 1 },
+      create: { id: 1 },
+      update: {},
+    });
     this.settingsCache = { value, at: Date.now() };
     return value;
   }
@@ -70,21 +91,36 @@ export class AiUsageService {
   // ---- quota ----------------------------------------------------------
 
   private async sumCost(where: Prisma.AiUsageWhereInput): Promise<number> {
-    const agg = await this.prisma.aiUsage.aggregate({ _sum: { cost_usd: true }, where });
+    const agg = await this.prisma.aiUsage.aggregate({
+      _sum: { cost_usd: true },
+      where,
+    });
     return Number(agg._sum.cost_usd ?? 0);
   }
 
-  async checkQuota(feature: AiFeature, userId: number | null): Promise<QuotaResult> {
+  async checkQuota(
+    feature: AiFeature,
+    userId: number | null,
+  ): Promise<QuotaResult> {
     const settings = await this.getSettings();
     if (!settings.limits_enabled) return { allowed: true };
 
     const now = new Date();
     const dayStart = startOfDay(now);
 
-    const override = userId !== null ? await this.prisma.aiUserLimit.findUnique({ where: { user_id: userId } }) : null;
-    if (override?.blocked) return { allowed: false, reason: 'blocked', retryAt: null };
+    const override =
+      userId !== null
+        ? await this.prisma.aiUserLimit.findUnique({
+            where: { user_id: userId },
+          })
+        : null;
+    if (override?.blocked)
+      return { allowed: false, reason: 'blocked', retryAt: null };
 
-    const globalUsed = await this.sumCost({ created_at: { gte: dayStart }, status: { in: COUNTED } });
+    const globalUsed = await this.sumCost({
+      created_at: { gte: dayStart },
+      status: { in: COUNTED },
+    });
     if (globalUsed >= Number(settings.global_daily_budget_usd)) {
       return { allowed: false, reason: 'global', retryAt: startOfNextDay(now) };
     }
@@ -92,38 +128,85 @@ export class AiUsageService {
     if (userId === null) return { allowed: true };
 
     const burst = await this.prisma.aiUsage.count({
-      where: { user_id: userId, created_at: { gte: new Date(now.getTime() - 60_000) }, status: { in: COUNTED } },
+      where: {
+        user_id: userId,
+        created_at: { gte: new Date(now.getTime() - 60_000) },
+        status: { in: COUNTED },
+      },
     });
     if (burst >= settings.burst_per_minute) {
-      return { allowed: false, reason: 'burst', retryAt: new Date(now.getTime() + 60_000) };
+      return {
+        allowed: false,
+        reason: 'burst',
+        retryAt: new Date(now.getTime() + 60_000),
+      };
     }
 
-    const dailyBudget = Number(override?.daily_budget_usd ?? settings.user_daily_budget_usd);
-    const dailyUsed = await this.sumCost({ user_id: userId, created_at: { gte: dayStart }, status: { in: COUNTED } });
-    if (dailyUsed >= dailyBudget) return { allowed: false, reason: 'daily', retryAt: startOfNextDay(now) };
+    const dailyBudget = Number(
+      override?.daily_budget_usd ?? settings.user_daily_budget_usd,
+    );
+    const dailyUsed = await this.sumCost({
+      user_id: userId,
+      created_at: { gte: dayStart },
+      status: { in: COUNTED },
+    });
+    if (dailyUsed >= dailyBudget)
+      return { allowed: false, reason: 'daily', retryAt: startOfNextDay(now) };
 
-    const monthlyBudget = Number(override?.monthly_budget_usd ?? settings.user_monthly_budget_usd);
-    const monthlyUsed = await this.sumCost({ user_id: userId, created_at: { gte: startOfMonth(now) }, status: { in: COUNTED } });
-    if (monthlyUsed >= monthlyBudget) return { allowed: false, reason: 'monthly', retryAt: startOfNextMonth(now) };
+    const monthlyBudget = Number(
+      override?.monthly_budget_usd ?? settings.user_monthly_budget_usd,
+    );
+    const monthlyUsed = await this.sumCost({
+      user_id: userId,
+      created_at: { gte: startOfMonth(now) },
+      status: { in: COUNTED },
+    });
+    if (monthlyUsed >= monthlyBudget)
+      return {
+        allowed: false,
+        reason: 'monthly',
+        retryAt: startOfNextMonth(now),
+      };
 
     return { allowed: true };
   }
 
   /** Records a 'blocked' row (+ admin notification) and returns the quota result when not allowed. */
-  private async blockIfNeeded(feature: AiFeature, userId: number | null, orgId?: number | null): Promise<QuotaBlocked | null> {
+  private async blockIfNeeded(
+    feature: AiFeature,
+    userId: number | null,
+    orgId?: number | null,
+  ): Promise<QuotaBlocked | null> {
     const res = await this.checkQuota(feature, userId);
     if (res.allowed) return null;
     const q = res as QuotaBlocked;
     await this.notifyAdminsIfFirst(feature, userId, q.reason);
-    await this.record({ feature, userId, orgId, provider: 'none', status: 'blocked', blockedReason: q.reason });
+    await this.record({
+      feature,
+      userId,
+      orgId,
+      provider: 'none',
+      status: 'blocked',
+      blockedReason: q.reason,
+    });
     return q;
   }
 
-  async assertQuota(feature: AiFeature, userId: number | null, orgId?: number | null): Promise<void> {
+  async assertQuota(
+    feature: AiFeature,
+    userId: number | null,
+    orgId?: number | null,
+  ): Promise<void> {
     const q = await this.blockIfNeeded(feature, userId, orgId);
     if (!q) return;
     throw new HttpException(
-      { statusCode: 429, code: 'AI_QUOTA_EXCEEDED', reason: q.reason, retryAt: q.retryAt?.toISOString() ?? null, message: 'AI quota exceeded' },
+      {
+        statusCode: 429,
+        code: 'AI_QUOTA_EXCEEDED',
+        reason: q.reason,
+        retryAt: q.retryAt?.toISOString() ?? null,
+        message: 'AI quota exceeded',
+      },
       429,
     );
   }
@@ -135,7 +218,10 @@ export class AiUsageService {
     try {
       const inputTokens = input.inputTokens ?? 0;
       const outputTokens = input.outputTokens ?? 0;
-      const cost = input.status === 'ok' || input.status === 'error' ? estimateCostUsd(input.model, inputTokens, outputTokens) : 0;
+      const cost =
+        input.status === 'ok' || input.status === 'error'
+          ? estimateCostUsd(input.model, inputTokens, outputTokens)
+          : 0;
       await this.prisma.aiUsage.create({
         data: {
           user_id: input.userId,
@@ -151,27 +237,45 @@ export class AiUsageService {
         },
       });
     } catch (err) {
-      this.logger.error(`Failed to record AI usage (${input.feature}): ${(err as Error)?.message}`);
+      this.logger.error(
+        `Failed to record AI usage (${input.feature}): ${(err as Error)?.message}`,
+      );
     }
   }
 
   async run<T>(
     opts: RunOptions,
-    call: () => Promise<{ result: T; inputTokens: number; outputTokens: number }>,
+    call: () => Promise<{
+      result: T;
+      inputTokens: number;
+      outputTokens: number;
+    }>,
   ): Promise<T | null> {
     if (opts.onLimit === 'skip') {
-      if (await this.blockIfNeeded(opts.feature, opts.userId, opts.orgId)) return null;
+      if (await this.blockIfNeeded(opts.feature, opts.userId, opts.orgId))
+        return null;
     } else {
       await this.assertQuota(opts.feature, opts.userId, opts.orgId);
     }
 
-    const base = { feature: opts.feature, userId: opts.userId, orgId: opts.orgId, provider: opts.provider, model: opts.model };
+    const base = {
+      feature: opts.feature,
+      userId: opts.userId,
+      orgId: opts.orgId,
+      provider: opts.provider,
+      model: opts.model,
+    };
     try {
       const { result, inputTokens, outputTokens } = await call();
       await this.record({ ...base, inputTokens, outputTokens, status: 'ok' });
       return result;
     } catch (err) {
-      await this.record({ ...base, inputTokens: 0, outputTokens: 0, status: 'error' });
+      await this.record({
+        ...base,
+        inputTokens: 0,
+        outputTokens: 0,
+        status: 'error',
+      });
       throw err;
     }
   }
@@ -182,13 +286,29 @@ export class AiUsageService {
     return createHash('sha256').update(buf).digest('hex');
   }
 
-  async getCached<T = unknown>(userId: number, feature: AiFeature, contentHash: string): Promise<T | null> {
+  async getCached<T = unknown>(
+    userId: number,
+    feature: AiFeature,
+    contentHash: string,
+  ): Promise<T | null> {
     try {
       const row = await this.prisma.aiResultCache.findUnique({
-        where: { user_id_feature_content_hash: { user_id: userId, feature, content_hash: contentHash } },
+        where: {
+          user_id_feature_content_hash: {
+            user_id: userId,
+            feature,
+            content_hash: contentHash,
+          },
+        },
       });
-      if (!row || Date.now() - row.created_at.getTime() > CACHE_TTL_MS) return null;
-      await this.record({ feature, userId, provider: 'cache', status: 'cached' });
+      if (!row || Date.now() - row.created_at.getTime() > CACHE_TTL_MS)
+        return null;
+      await this.record({
+        feature,
+        userId,
+        provider: 'cache',
+        status: 'cached',
+      });
       return row.result as T;
     } catch (err) {
       this.logger.error(`AI cache read failed: ${(err as Error)?.message}`);
@@ -196,15 +316,33 @@ export class AiUsageService {
     }
   }
 
-  async setCached(userId: number, feature: AiFeature, contentHash: string, result: unknown): Promise<void> {
+  async setCached(
+    userId: number,
+    feature: AiFeature,
+    contentHash: string,
+    result: unknown,
+  ): Promise<void> {
     try {
       const json = result as Prisma.InputJsonValue;
       await this.prisma.aiResultCache.upsert({
-        where: { user_id_feature_content_hash: { user_id: userId, feature, content_hash: contentHash } },
-        create: { user_id: userId, feature, content_hash: contentHash, result: json },
+        where: {
+          user_id_feature_content_hash: {
+            user_id: userId,
+            feature,
+            content_hash: contentHash,
+          },
+        },
+        create: {
+          user_id: userId,
+          feature,
+          content_hash: contentHash,
+          result: json,
+        },
         update: { result: json, created_at: new Date() },
       });
-      await this.prisma.aiResultCache.deleteMany({ where: { created_at: { lt: new Date(Date.now() - CACHE_TTL_MS) } } });
+      await this.prisma.aiResultCache.deleteMany({
+        where: { created_at: { lt: new Date(Date.now() - CACHE_TTL_MS) } },
+      });
     } catch (err) {
       this.logger.error(`AI cache write failed: ${(err as Error)?.message}`);
     }
@@ -215,21 +353,47 @@ export class AiUsageService {
   async getMyUsage(userId: number): Promise<MyAiUsage> {
     const settings = await this.getSettings();
     const now = new Date();
-    const override = await this.prisma.aiUserLimit.findUnique({ where: { user_id: userId } });
-    const dailyBudget = Number(override?.daily_budget_usd ?? settings.user_daily_budget_usd);
-    const monthlyBudget = Number(override?.monthly_budget_usd ?? settings.user_monthly_budget_usd);
+    const override = await this.prisma.aiUserLimit.findUnique({
+      where: { user_id: userId },
+    });
+    const dailyBudget = Number(
+      override?.daily_budget_usd ?? settings.user_daily_budget_usd,
+    );
+    const monthlyBudget = Number(
+      override?.monthly_budget_usd ?? settings.user_monthly_budget_usd,
+    );
     const [dailyUsed, monthlyUsed, quota] = await Promise.all([
-      this.sumCost({ user_id: userId, created_at: { gte: startOfDay(now) }, status: { in: COUNTED } }),
-      this.sumCost({ user_id: userId, created_at: { gte: startOfMonth(now) }, status: { in: COUNTED } }),
+      this.sumCost({
+        user_id: userId,
+        created_at: { gte: startOfDay(now) },
+        status: { in: COUNTED },
+      }),
+      this.sumCost({
+        user_id: userId,
+        created_at: { gte: startOfMonth(now) },
+        status: { in: COUNTED },
+      }),
       this.checkQuota('document_extract', userId),
     ]);
-    const pct = (used: number, budget: number) => (budget > 0 ? Math.min(100, Math.round((used / budget) * 100)) : 100);
-    const daily = { usedUsd: dailyUsed, budgetUsd: dailyBudget, percent: pct(dailyUsed, dailyBudget) };
-    const monthly = { usedUsd: monthlyUsed, budgetUsd: monthlyBudget, percent: pct(monthlyUsed, monthlyBudget) };
+    const pct = (used: number, budget: number) =>
+      budget > 0 ? Math.min(100, Math.round((used / budget) * 100)) : 100;
+    const daily = {
+      usedUsd: dailyUsed,
+      budgetUsd: dailyBudget,
+      percent: pct(dailyUsed, dailyBudget),
+    };
+    const monthly = {
+      usedUsd: monthlyUsed,
+      budgetUsd: monthlyBudget,
+      percent: pct(monthlyUsed, monthlyBudget),
+    };
     return {
       daily,
       monthly,
-      warn: settings.limits_enabled && (daily.percent >= settings.warn_percent || monthly.percent >= settings.warn_percent),
+      warn:
+        settings.limits_enabled &&
+        (daily.percent >= settings.warn_percent ||
+          monthly.percent >= settings.warn_percent),
       limitedReason: quota.allowed ? null : (quota as QuotaBlocked).reason,
     };
   }
@@ -237,7 +401,11 @@ export class AiUsageService {
   // ---- admin notification --------------------------------------------
 
   /** Called BEFORE the new 'blocked' row is inserted, so an earlier same-day row means "already notified". */
-  private async notifyAdminsIfFirst(feature: AiFeature, userId: number | null, reason: AiBlockReason): Promise<void> {
+  private async notifyAdminsIfFirst(
+    feature: AiFeature,
+    userId: number | null,
+    reason: AiBlockReason,
+  ): Promise<void> {
     if (reason === 'burst') return;
     try {
       const dayStart = startOfDay();
@@ -253,8 +421,16 @@ export class AiUsageService {
       if (seen) return;
 
       const [admins, user] = await Promise.all([
-        this.prisma.user.findMany({ where: { is_admin: true }, select: { id: true } }),
-        userId !== null ? this.prisma.user.findUnique({ where: { id: userId }, select: { first_name: true, last_name: true, email: true } }) : null,
+        this.prisma.user.findMany({
+          where: { is_admin: true },
+          select: { id: true },
+        }),
+        userId !== null
+          ? this.prisma.user.findUnique({
+              where: { id: userId },
+              select: { first_name: true, last_name: true, email: true },
+            })
+          : null,
       ]);
       const data = {
         reason,
@@ -263,9 +439,19 @@ export class AiUsageService {
         userName: user ? `${user.first_name} ${user.last_name}`.trim() : null,
         userEmail: user?.email ?? null,
       };
-      await Promise.all(admins.map(a => this.notifications.create(a.id, NotificationType.AI_QUOTA_BLOCKED, data)));
+      await Promise.all(
+        admins.map((a) =>
+          this.notifications.create(
+            a.id,
+            NotificationType.AI_QUOTA_BLOCKED,
+            data,
+          ),
+        ),
+      );
     } catch (err) {
-      this.logger.warn(`Could not notify admins of AI quota block (${reason}): ${(err as Error)?.message}`);
+      this.logger.warn(
+        `Could not notify admins of AI quota block (${reason}): ${(err as Error)?.message}`,
+      );
     }
   }
 }

@@ -22,57 +22,66 @@
  * already carries.
  */
 const SENSITIVE_KEYS = new Set<string>([
-    // Identifiers
-    'cnp',
-    'cnp_or_cif',
-    'cif',
-    'cui',
-    'id_series',
-    'id_number',
-    'series',
-    'passport',
-    'iban',
-    // Names
-    'name',
-    'full_name',
-    'first_name',
-    'last_name',
-    'maiden_name',
-    'owner_name',
-    'policyholder_name',
-    // Contact
-    'phone',
-    'email',
-    // Address, and every sub-field of ContractAddress
-    'address',
-    'fiscal_address',
-    'country',
-    'county',
-    'postal_code',
-    'city',
-    'village_or_sector',
-    'street',
-    'street_number',
-    'building',
-    'staircase',
-    'floor',
-    'apartment',
-    // Identity-document extras
-    'issued_by',
-    'place_of_birth',
-    'birth_date',
-    'date_of_birth',
-    // Credentials that must never be logged either
-    'password',
-    'token',
-    'secret',
+  // Identifiers
+  'cnp',
+  'cnp_or_cif',
+  'cif',
+  'cui',
+  'id_series',
+  'id_number',
+  'series',
+  'passport',
+  'iban',
+  // Names
+  'name',
+  'full_name',
+  'first_name',
+  'last_name',
+  'maiden_name',
+  'owner_name',
+  'policyholder_name',
+  // Contact
+  'phone',
+  'email',
+  // Address, and every sub-field of ContractAddress
+  'address',
+  'fiscal_address',
+  'country',
+  'county',
+  'postal_code',
+  'city',
+  'village_or_sector',
+  'street',
+  'street_number',
+  'building',
+  'staircase',
+  'floor',
+  'apartment',
+  // Identity-document extras
+  'issued_by',
+  'place_of_birth',
+  'birth_date',
+  'date_of_birth',
+  // Credentials that must never be logged either
+  'password',
+  'token',
+  'secret',
 ]);
 
 /**
  * Suffixes that make a key sensitive regardless of its prefix, so fields nobody thought to
  * enumerate (`seller_full_name`, `buyer_cnp`, `contact_email`, …) are covered by default.
  */
-const SENSITIVE_KEY_SUFFIXES = ['_name', '_cnp', '_cif', '_email', '_phone', '_address', '_number', '_series'];
+const SENSITIVE_KEY_SUFFIXES = [
+  '_name',
+  '_cnp',
+  '_cif',
+  '_email',
+  '_phone',
+  '_address',
+  '_number',
+  '_series',
+];
 
 /**
  * Deliberately over-broad: bare `name` is in the list, which also masks harmless things like
@@ -80,9 +89,9 @@ const SENSITIVE_KEY_SUFFIXES = ['_name', '_cnp', '_cif', '_email', '_phone', '_a
  * extra debugging step, an under-redacted one is a reportable incident.
  */
 function isSensitiveKey(key: string): boolean {
-    const normalised = key.toLowerCase();
-    if (SENSITIVE_KEYS.has(normalised)) return true;
-    return SENSITIVE_KEY_SUFFIXES.some((suffix) => normalised.endsWith(suffix));
+  const normalised = key.toLowerCase();
+  if (SENSITIVE_KEYS.has(normalised)) return true;
+  return SENSITIVE_KEY_SUFFIXES.some((suffix) => normalised.endsWith(suffix));
 }
 
 /**
@@ -97,9 +106,9 @@ function isSensitiveKey(key: string): boolean {
  * is elsewhere".
  */
 function maskPrimitive(value: unknown): string {
-    if (typeof value === 'string') return `[redacted:${value.length}]`;
-    if (typeof value === 'number') return `[redacted:${String(value).length}]`;
-    return '[redacted]';
+  if (typeof value === 'string') return `[redacted:${value.length}]`;
+  if (typeof value === 'number') return `[redacted:${String(value).length}]`;
+  return '[redacted]';
 }
 
 /** Depth and node budgets keep the cost bounded — this runs while something is already going
@@ -119,83 +128,106 @@ const MAX_NODES = 1000;
  * Never throws. Cycles become `[circular]`, and anything unexpected degrades to a placeholder.
  */
 export function redact(value: unknown): unknown {
-    try {
-        return walk(value, false, 0, new WeakSet<object>(), { count: 0 });
-    } catch {
-        // Unreachable in principle — getters on exotic objects make it reachable in practice.
-        return '[redaction-failed]';
-    }
+  try {
+    return walk(value, false, 0, new WeakSet<object>(), { count: 0 });
+  } catch {
+    // Unreachable in principle — getters on exotic objects make it reachable in practice.
+    return '[redaction-failed]';
+  }
 }
 
 function walk(
-    value: unknown,
-    forceMask: boolean,
-    depth: number,
-    seen: WeakSet<object>,
-    budget: { count: number },
+  value: unknown,
+  forceMask: boolean,
+  depth: number,
+  seen: WeakSet<object>,
+  budget: { count: number },
 ): unknown {
-    if (budget.count++ > MAX_NODES) return '[truncated]';
+  if (budget.count++ > MAX_NODES) return '[truncated]';
 
-    // null/undefined pass through unmasked on purpose: "this field was absent" is often the
-    // whole answer during debugging, and absence discloses nothing about a person.
-    if (value === null || value === undefined) return value;
+  // null/undefined pass through unmasked on purpose: "this field was absent" is often the
+  // whole answer during debugging, and absence discloses nothing about a person.
+  if (value === null || value === undefined) return value;
 
-    const type = typeof value;
+  const type = typeof value;
 
-    if (type === 'string' || type === 'number' || type === 'boolean' || type === 'bigint') {
-        return forceMask ? maskPrimitive(value) : value;
+  if (
+    type === 'string' ||
+    type === 'number' ||
+    type === 'boolean' ||
+    type === 'bigint'
+  ) {
+    return forceMask ? maskPrimitive(value) : value;
+  }
+
+  // Functions and symbols have no business in a log line either way.
+  if (type === 'function' || type === 'symbol') return `[${type}]`;
+
+  // Buffers are never dumped: in this feature they are usually a photo of an ID card.
+  if (Buffer.isBuffer(value)) return `[Buffer:${value.length}]`;
+
+  if (value instanceof Date) {
+    // A timestamp is only personal data when it is a date of birth, which by then is
+    // already under a sensitive key.
+    return forceMask ? '[redacted:date]' : value;
+  }
+
+  if (value instanceof Error) {
+    // Third-party error messages are the exact thing redactText exists for.
+    return { name: value.name, message: redactText(value.message) };
+  }
+
+  if (depth >= MAX_DEPTH) return '[max-depth]';
+
+  if (seen.has(value as object)) return '[circular]';
+  seen.add(value as object);
+
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) =>
+        walk(item, forceMask, depth + 1, seen, budget),
+      );
     }
 
-    // Functions and symbols have no business in a log line either way.
-    if (type === 'function' || type === 'symbol') return `[${type}]`;
-
-    // Buffers are never dumped: in this feature they are usually a photo of an ID card.
-    if (Buffer.isBuffer(value)) return `[Buffer:${value.length}]`;
-
-    if (value instanceof Date) {
-        // A timestamp is only personal data when it is a date of birth, which by then is
-        // already under a sensitive key.
-        return forceMask ? '[redacted:date]' : value;
+    if (value instanceof Map) {
+      return Object.fromEntries(
+        [...value.entries()].map(([key, item]) => [
+          String(key),
+          walk(
+            item,
+            forceMask || isSensitiveKey(String(key)),
+            depth + 1,
+            seen,
+            budget,
+          ),
+        ]),
+      );
     }
 
-    if (value instanceof Error) {
-        // Third-party error messages are the exact thing redactText exists for.
-        return { name: value.name, message: redactText(value.message) };
+    if (value instanceof Set) {
+      return [...value].map((item) =>
+        walk(item, forceMask, depth + 1, seen, budget),
+      );
     }
 
-    if (depth >= MAX_DEPTH) return '[max-depth]';
-
-    if (seen.has(value as object)) return '[circular]';
-    seen.add(value as object);
-
-    try {
-        if (Array.isArray(value)) {
-            return value.map((item) => walk(item, forceMask, depth + 1, seen, budget));
-        }
-
-        if (value instanceof Map) {
-            return Object.fromEntries(
-                [...value.entries()].map(([key, item]) => [
-                    String(key),
-                    walk(item, forceMask || isSensitiveKey(String(key)), depth + 1, seen, budget),
-                ]),
-            );
-        }
-
-        if (value instanceof Set) {
-            return [...value].map((item) => walk(item, forceMask, depth + 1, seen, budget));
-        }
-
-        const out: Record<string, unknown> = {};
-        for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-            out[key] = walk(item, forceMask || isSensitiveKey(key), depth + 1, seen, budget);
-        }
-        return out;
-    } finally {
-        // Released so that a value legitimately referenced twice in a tree (a shared address
-        // object, say) is rendered both times instead of the second one reading `[circular]`.
-        seen.delete(value as object);
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(
+      value as Record<string, unknown>,
+    )) {
+      out[key] = walk(
+        item,
+        forceMask || isSensitiveKey(key),
+        depth + 1,
+        seen,
+        budget,
+      );
     }
+    return out;
+  } finally {
+    // Released so that a value legitimately referenced twice in a tree (a shared address
+    // object, say) is rendered both times instead of the second one reading `[circular]`.
+    seen.delete(value as object);
+  }
 }
 
 /**
@@ -225,19 +257,19 @@ const EMAIL_PATTERN = /(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+/g;
  * Never throws; a non-string argument yields an empty string.
  */
 export function redactText(text: string): string {
-    if (typeof text !== 'string' || text.length === 0) return '';
+  if (typeof text !== 'string' || text.length === 0) return '';
 
-    try {
-        // E-mail first: an address whose local part happens to be ID-series-shaped
-        // ("ab123456@…") would otherwise be half-masked into something no pattern then
-        // recognises as an address.
-        return text
-            .replace(EMAIL_PATTERN, '[redacted:email]')
-            .replace(CNP_PATTERN, '[redacted:cnp]')
-            .replace(ID_SERIES_PATTERN, '[redacted:id]');
-    } catch {
-        // A regex over a pathological string is the only realistic failure; losing the message
-        // entirely beats letting the logging call take down the error handler around it.
-        return '[redaction-failed]';
-    }
+  try {
+    // E-mail first: an address whose local part happens to be ID-series-shaped
+    // ("ab123456@…") would otherwise be half-masked into something no pattern then
+    // recognises as an address.
+    return text
+      .replace(EMAIL_PATTERN, '[redacted:email]')
+      .replace(CNP_PATTERN, '[redacted:cnp]')
+      .replace(ID_SERIES_PATTERN, '[redacted:id]');
+  } catch {
+    // A regex over a pathological string is the only realistic failure; losing the message
+    // entirely beats letting the logging call take down the error handler around it.
+    return '[redaction-failed]';
+  }
 }

@@ -6,7 +6,10 @@ import { ActivityInterceptor } from './activity.interceptor';
 
 @Module({
   imports: [PrismaModule],
-  providers: [ActivityService, { provide: APP_INTERCEPTOR, useClass: ActivityInterceptor }],
+  providers: [
+    ActivityService,
+    { provide: APP_INTERCEPTOR, useClass: ActivityInterceptor },
+  ],
   exports: [ActivityService],
 })
 export class ActivityModule {}

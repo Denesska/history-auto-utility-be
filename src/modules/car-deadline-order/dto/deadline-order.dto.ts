@@ -15,7 +15,8 @@ export class DeadlineOrderDto {
   @ApiProperty({
     type: [String],
     example: ['doc:ROV'],
-    description: 'Deadline keys the user dismissed from the list entirely. Empty means nothing is dismissed.',
+    description:
+      'Deadline keys the user dismissed from the list entirely. Empty means nothing is dismissed.',
   })
   dismissed: string[];
 }

@@ -1,4 +1,10 @@
-import { Car, CarStatus, DrivetrainType, FuelType, TransmissionType } from '@prisma/client';
+import {
+  Car,
+  CarStatus,
+  DrivetrainType,
+  FuelType,
+  TransmissionType,
+} from '@prisma/client';
 
 export class CarEntity implements Car {
   id: number;

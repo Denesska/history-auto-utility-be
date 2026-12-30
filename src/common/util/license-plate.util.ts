@@ -33,7 +33,9 @@ export function formatLicensePlate(value: string | null | undefined): string {
  * used on the DB side for the same comparison (see car.service.ts). Never
  * stored, comparison-only.
  */
-export function normalizePlateForComparison(value: string | null | undefined): string {
+export function normalizePlateForComparison(
+  value: string | null | undefined,
+): string {
   if (!value) return '';
   return value.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }

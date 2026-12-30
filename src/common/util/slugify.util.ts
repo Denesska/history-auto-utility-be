@@ -13,7 +13,9 @@ export const LOGIN_CODE_REGEX = /^[a-z0-9-]{3,40}$/;
 
 /** Base (before any collision suffix) of an organization's `login_code`: slug of the name, 3-40 chars of [a-z0-9-]. */
 export function loginCodeBase(name: string, reserveSuffix = 0): string {
-  let slug = slugifyCompanyName(name).slice(0, 40 - reserveSuffix).replace(/-+$/g, '');
+  let slug = slugifyCompanyName(name)
+    .slice(0, 40 - reserveSuffix)
+    .replace(/-+$/g, '');
   if (slug.length < 3) slug = `${slug}-org`.replace(/^-/, '');
   return slug;
 }

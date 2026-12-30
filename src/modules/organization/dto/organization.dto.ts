@@ -17,8 +17,10 @@ export class OrganizationMembershipDto {
   @ApiProperty() id: number;
   @ApiProperty() organization_id: number;
   @ApiProperty({ enum: OrganizationRole }) role: OrganizationRole;
-  @ApiProperty({ type: OrganizationMemberUserDto }) user: OrganizationMemberUserDto;
-  @ApiProperty({ type: OrganizationMemberUserDto }) invited_by: OrganizationMemberUserDto;
+  @ApiProperty({ type: OrganizationMemberUserDto })
+  user: OrganizationMemberUserDto;
+  @ApiProperty({ type: OrganizationMemberUserDto })
+  invited_by: OrganizationMemberUserDto;
   @ApiPropertyOptional() accepted_at: Date | null;
   @ApiProperty() created_at: Date;
 }

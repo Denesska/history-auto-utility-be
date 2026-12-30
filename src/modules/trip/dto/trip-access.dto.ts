@@ -19,17 +19,27 @@ export class TripAccessUserDto {
 export class TripAccessDto {
   @ApiProperty({ description: '0 for the synthetic owner row.' }) id: number;
   @ApiProperty() trip_id: number;
-  @ApiProperty({ description: 'true only for the synthetic first row (the trip creator).' }) is_owner: boolean;
+  @ApiProperty({
+    description: 'true only for the synthetic first row (the trip creator).',
+  })
+  is_owner: boolean;
   @ApiProperty({ type: TripAccessUserDto }) user: TripAccessUserDto;
-  @ApiPropertyOptional({ type: TripAccessUserDto, nullable: true }) invited_by: TripAccessUserDto | null;
-  @ApiProperty({ description: 'true = invited, not accepted yet (accepted_at is null).' }) pending: boolean;
+  @ApiPropertyOptional({ type: TripAccessUserDto, nullable: true })
+  invited_by: TripAccessUserDto | null;
+  @ApiProperty({
+    description: 'true = invited, not accepted yet (accepted_at is null).',
+  })
+  pending: boolean;
   @ApiPropertyOptional({ nullable: true }) accepted_at: Date | null;
   @ApiProperty() created_at: Date;
 }
 
 export class SharedTripDto extends TripListItemDto {
-  @ApiProperty({ description: 'true = invitation not accepted yet.' }) pending: boolean;
+  @ApiProperty({ description: 'true = invitation not accepted yet.' })
+  pending: boolean;
   @ApiPropertyOptional({ nullable: true }) accepted_at: Date | null;
-  @ApiProperty({ description: 'Make + model of the trip\'s car (no plate).' }) car_label: string;
-  @ApiProperty({ type: TripAccessUserDto, description: 'Trip creator.' }) creator: TripAccessUserDto;
+  @ApiProperty({ description: "Make + model of the trip's car (no plate)." })
+  car_label: string;
+  @ApiProperty({ type: TripAccessUserDto, description: 'Trip creator.' })
+  creator: TripAccessUserDto;
 }

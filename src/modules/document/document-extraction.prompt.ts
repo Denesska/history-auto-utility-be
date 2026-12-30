@@ -3,7 +3,17 @@
  * document-type list and instructions can't drift between providers.
  */
 
-export const KNOWN_DOCUMENT_TYPES = new Set(['RCA', 'CASCO', 'ITP', 'ROV', 'REGISTRATION', 'ROAD_TAX', 'FUEL_RECEIPT', 'CHARGING_RECEIPT', 'ODOMETER']);
+export const KNOWN_DOCUMENT_TYPES = new Set([
+  'RCA',
+  'CASCO',
+  'ITP',
+  'ROV',
+  'REGISTRATION',
+  'ROAD_TAX',
+  'FUEL_RECEIPT',
+  'CHARGING_RECEIPT',
+  'ODOMETER',
+]);
 
 export const DOCUMENT_TYPE_VALUES = [...KNOWN_DOCUMENT_TYPES];
 

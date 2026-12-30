@@ -91,6 +91,27 @@ paths:
       summary: "Invite a registered user to access a car"
       tags:
         - "car-access"
+  /api/car/{carId}/access/invitation:
+    get:
+      operationId: "CarAccessController_getPendingInvitation"
+      parameters:
+        - name: "carId"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CarInvitationDto"
+      security:
+        - cookie: []
+      summary: "The caller's pending invitation to a car"
+      tags:
+        - "car-access"
   /api/car/{carId}/access/accept:
     post:
       operationId: "CarAccessController_acceptInvitation"
@@ -426,6 +447,72 @@ paths:
         401:
           description: "Not authenticated."
       summary: "Logout user and invalidate tokens"
+      tags:
+        - "auth"
+  /api/auth/apple/status:
+    get:
+      operationId: "AppleAuthController_status"
+      parameters: []
+      responses:
+        200:
+          description: ""
+      summary: "Which Sign in with Apple flows are configured"
+      tags:
+        - "auth"
+  /api/auth/apple:
+    get:
+      operationId: "AppleAuthController_start"
+      parameters:
+        - name: "context"
+          required: true
+          in: "query"
+          schema:
+            type: "string"
+        - name: "origin"
+          required: true
+          in: "query"
+          schema:
+            type: "string"
+      responses:
+        200:
+          description: ""
+      summary: "Start the Sign in with Apple redirect flow (?context=personal|business&origin=)"
+      tags:
+        - "auth"
+  /api/auth/apple/callback:
+    post:
+      operationId: "AppleAuthController_callback"
+      parameters: []
+      responses:
+        201:
+          description: ""
+      summary: "Apple form_post return of the redirect flow"
+      tags:
+        - "auth"
+  /api/auth/apple/challenge:
+    get:
+      operationId: "AppleAuthController_challenge"
+      parameters: []
+      responses:
+        200:
+          description: ""
+      summary: "Nonce for a native iOS Sign in with Apple"
+      tags:
+        - "auth"
+  /api/auth/apple/native:
+    post:
+      operationId: "AppleAuthController_native"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppleNativeLoginDto"
+      responses:
+        200:
+          description: ""
+      summary: "Exchange the identity token of the iOS system sheet for a session"
       tags:
         - "auth"
   /api/legal/status:
@@ -1711,6 +1798,49 @@ paths:
       summary: "Leave a trip shared with you"
       tags:
         - "trip-access"
+  /api/trip/{id}/hide:
+    post:
+      operationId: "TripAccessController_hide"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                properties:
+                  hidden:
+                    type: "boolean"
+                  left_share:
+                    type: "boolean"
+        400:
+          description: "TRIP_HIDE_OWN - the caller can delete the trip."
+      security:
+        - cookie: []
+      summary: "Remove the trip for me only: leaves a share and/or hides a trip reached through the car"
+      tags:
+        - "trip-access"
+    delete:
+      operationId: "TripAccessController_unhide"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        204:
+          description: ""
+      security:
+        - cookie: []
+      summary: "Show a hidden trip again (undo)"
+      tags:
+        - "trip-access"
   /api/trip/{id}/access/{userId}:
     delete:
       operationId: "TripAccessController_remove"
@@ -2851,6 +2981,60 @@ paths:
       summary: "Delete a blog entry"
       tags:
         - "blog"
+  /api/blog/{id}/hide:
+    post:
+      operationId: "BlogController_hideEntry"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "string"
+      responses:
+        201:
+          description: ""
+      security:
+        - bearer: []
+      summary: "Remove a shared entry from my Journal list"
+      tags:
+        - "blog"
+    delete:
+      operationId: "BlogController_unhideEntry"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "string"
+      responses:
+        200:
+          description: ""
+      security:
+        - bearer: []
+      summary: "Add a removed shared entry back to my Journal list"
+      tags:
+        - "blog"
+  /api/blog/{id}/copy:
+    post:
+      operationId: "BlogController_copyEntry"
+      parameters:
+        - name: "id"
+          required: true
+          in: "path"
+          schema:
+            type: "string"
+      responses:
+        201:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlogEntryDto"
+      security:
+        - bearer: []
+      summary: "My own draft copy of a shared entry, photos included"
+      tags:
+        - "blog"
   /api/blog/{id}/pin:
     patch:
       operationId: "BlogController_togglePin"
@@ -2951,6 +3135,18 @@ paths:
       summary: "Show the update screen again and push a notification to one or all outdated users"
       tags:
         - "admin"
+  /api/health/ready:
+    get:
+      operationId: "HealthController_ready"
+      parameters: []
+      responses:
+        200:
+          description: "Ready"
+        503:
+          description: "Not ready"
+      summary: "Check backend and database readiness"
+      tags:
+        - "health"
   /api/user-settings:
     get:
       operationId: "UserSettingsController_getSettings"
@@ -4790,6 +4986,43 @@ components:
       required:
         - "email"
         - "role"
+    CarInvitationDto:
+      type: "object"
+      properties:
+        car_id:
+          type: "number"
+        make:
+          type: "string"
+        model:
+          type: "string"
+        variant:
+          type: "string"
+          nullable: true
+        year:
+          type: "number"
+        license_plate:
+          type: "string"
+        role:
+          type: "string"
+          enum:
+            - "OWNER"
+            - "FULL"
+            - "USER"
+            - "MAINTENANCE"
+            - "VIEWER"
+        invited_by_name:
+          type: "string"
+        photo_url:
+          type: "string"
+          nullable: true
+      required:
+        - "car_id"
+        - "make"
+        - "model"
+        - "year"
+        - "license_plate"
+        - "role"
+        - "invited_by_name"
     ChangeRoleDto:
       type: "object"
       properties:
@@ -4905,6 +5138,28 @@ components:
       required:
         - "currentPassword"
         - "newPassword"
+    AppleNativeLoginDto:
+      type: "object"
+      properties:
+        identityToken:
+          type: "string"
+        challenge:
+          type: "string"
+        authorizationCode:
+          type: "string"
+        context:
+          type: "string"
+          enum:
+            - "personal"
+            - "business"
+        givenName:
+          type: "string"
+          description: "Sent by Apple on the first authorization only"
+        familyName:
+          type: "string"
+      required:
+        - "identityToken"
+        - "challenge"
     LegalStatusDto:
       type: "object"
       properties:
@@ -6310,6 +6565,17 @@ components:
             - "image/png"
             - "image/webp"
             - "application/pdf"
+            - "application/msword"
+            - "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            - "application/vnd.ms-excel"
+            - "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            - "application/vnd.ms-powerpoint"
+            - "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            - "application/vnd.oasis.opendocument.text"
+            - "application/vnd.oasis.opendocument.spreadsheet"
+            - "application/rtf"
+            - "text/plain"
+            - "text/csv"
         size:
           type: "number"
           example: 1048576
@@ -6621,6 +6887,9 @@ components:
           type: "string"
         summary:
           $ref: "#/components/schemas/TripSummaryDto"
+        can_delete:
+          type: "boolean"
+          description: "Caller may delete the trip for everyone; otherwise they can only remove it for themselves."
         pending:
           type: "boolean"
           description: "true = invitation not accepted yet."
@@ -6645,6 +6914,7 @@ components:
         - "created_at"
         - "updated_at"
         - "summary"
+        - "can_delete"
         - "pending"
         - "car_label"
         - "creator"
@@ -6743,6 +7013,9 @@ components:
           type: "string"
         summary:
           $ref: "#/components/schemas/TripSummaryDto"
+        can_delete:
+          type: "boolean"
+          description: "Caller may delete the trip for everyone; otherwise they can only remove it for themselves."
         car_label:
           type: "string"
           description: "The user's nickname of the trip's car, else make + model (no plate)."
@@ -6759,6 +7032,7 @@ components:
         - "created_at"
         - "updated_at"
         - "summary"
+        - "can_delete"
         - "car_label"
         - "car_access"
     TripListItemDto:
@@ -6813,6 +7087,9 @@ components:
           type: "string"
         summary:
           $ref: "#/components/schemas/TripSummaryDto"
+        can_delete:
+          type: "boolean"
+          description: "Caller may delete the trip for everyone; otherwise they can only remove it for themselves."
       required:
         - "id"
         - "car_id"
@@ -6823,6 +7100,7 @@ components:
         - "created_at"
         - "updated_at"
         - "summary"
+        - "can_delete"
     CreateTripDto:
       type: "object"
       properties:
@@ -7111,6 +7389,9 @@ components:
           type: "string"
           nullable: true
           description: "UUID sent by the app on create."
+        can_delete:
+          type: "boolean"
+          description: "Caller may delete it: its author or the trip manager, subject to the car-access lock."
       required:
         - "id"
         - "trip_id"
@@ -7123,6 +7404,7 @@ components:
         - "currency"
         - "created_at"
         - "updated_at"
+        - "can_delete"
     UpdateTripExpenseDto:
       type: "object"
       properties:
@@ -7333,6 +7615,12 @@ components:
           type: "string"
           nullable: true
           description: "UUID sent by the app on create."
+        can_edit:
+          type: "boolean"
+          description: "Caller is the author."
+        can_delete:
+          type: "boolean"
+          description: "Caller is the author or the trip manager."
       required:
         - "id"
         - "trip_id"
@@ -7342,6 +7630,8 @@ components:
         - "text"
         - "created_at"
         - "updated_at"
+        - "can_edit"
+        - "can_delete"
     UpdateTripMomentDto:
       type: "object"
       properties:
@@ -7463,6 +7753,9 @@ components:
           type: "string"
         summary:
           $ref: "#/components/schemas/TripSummaryDto"
+        can_delete:
+          type: "boolean"
+          description: "Caller may delete the trip for everyone; otherwise they can only remove it for themselves."
         expenses:
           description: "Descending by spent_at."
           type: "array"
@@ -7485,6 +7778,16 @@ components:
         car_access:
           type: "boolean"
           description: "Caller has access to the car; false = no vignette document, FUEL expenses stay plain (no Istoric record)."
+        journal_entry_state:
+          type: "string"
+          enum:
+            - "open"
+            - "unpublished"
+          nullable: true
+          description: "Linked Journal entry: whether the caller can open it; unpublished = someone else's draft. null = none."
+        journal_entry_is_author:
+          type: "boolean"
+          description: "false = the linked entry was written by someone else, so the caller may not replace it."
       required:
         - "id"
         - "car_id"
@@ -7495,11 +7798,14 @@ components:
         - "created_at"
         - "updated_at"
         - "summary"
+        - "can_delete"
         - "expenses"
         - "moments"
         - "access"
         - "can_share"
         - "car_access"
+        - "journal_entry_state"
+        - "journal_entry_is_author"
     TripHighlightDto:
       type: "object"
       properties:
@@ -7614,6 +7920,16 @@ components:
         car_id:
           type: "number"
           example: 1
+          nullable: true
+          description: "Null only for an OTHER document that belongs to no car"
+        title:
+          type: "string"
+          nullable: true
+          description: "OTHER documents only"
+        notes:
+          type: "string"
+          nullable: true
+          description: "OTHER documents only"
         issue_date:
           format: "date-time"
           type: "string"
@@ -7699,7 +8015,6 @@ components:
       required:
         - "id"
         - "document_type"
-        - "car_id"
         - "is_active"
     CreateDocumentDto:
       type: "object"
@@ -7710,6 +8025,17 @@ components:
         car_id:
           type: "number"
           example: 1
+          nullable: true
+          description: "Required for every type except OTHER, which may belong to no car (personal accounts)"
+        title:
+          type: "string"
+          example: "Parking fine"
+          maxLength: 100
+          description: "Name of an OTHER document (required for it, ignored otherwise)"
+        notes:
+          type: "string"
+          maxLength: 1000
+          description: "OTHER documents only"
         issue_date:
           type: "string"
           example: "2023-01-01"
@@ -7765,7 +8091,6 @@ components:
           description: "Supplier directory entry this document was issued through (e.g. the broker for a policy). Must be a supplier the caller can see."
       required:
         - "document_type"
-        - "car_id"
     UpdateDocumentDto:
       type: "object"
       properties: {}
@@ -8689,6 +9014,15 @@ components:
         user_id:
           type: "number"
           example: 1
+        is_author:
+          type: "boolean"
+          description: "false = the story of a trip the caller can open, written by someone else (read only)."
+        is_hidden:
+          type: "boolean"
+          description: "The caller removed this shared entry from their Journal list."
+        author_name:
+          type: "string"
+          example: "Ana Pop"
         category:
           type: "string"
           enum:
@@ -8796,6 +9130,9 @@ components:
       required:
         - "id"
         - "user_id"
+        - "is_author"
+        - "is_hidden"
+        - "author_name"
         - "category"
         - "title"
         - "slug"

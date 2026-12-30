@@ -5,7 +5,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
  * answer — the car treats a missing/zero [id] as no destination.
  */
 export class NavDestinationDto {
-  @ApiPropertyOptional({ example: 42, description: 'Ever-increasing id; the car acts when it grows.' })
+  @ApiPropertyOptional({
+    example: 42,
+    description: 'Ever-increasing id; the car acts when it grows.',
+  })
   readonly id?: number;
 
   @ApiPropertyOptional({ example: 'Strada Republicii, Brașov' })
@@ -17,7 +20,10 @@ export class NavDestinationDto {
   @ApiPropertyOptional({ example: 25.5887 })
   readonly lon?: number | null;
 
-  @ApiPropertyOptional({ example: 1721400000, description: 'Unix seconds when it was shared.' })
+  @ApiPropertyOptional({
+    example: 1721400000,
+    description: 'Unix seconds when it was shared.',
+  })
   readonly ts?: number;
 }
 

@@ -11,7 +11,16 @@ import { BootstrapController } from './bootstrap.controller';
 import { BootstrapService } from './bootstrap.service';
 
 @Module({
-  imports: [PrismaModule, CarModule, CarAccessModule, DocumentModule, MaintenanceRecordModule, CarMaintenanceSettingsModule, CarMaintenanceProfilesModule, UserSettingsModule],
+  imports: [
+    PrismaModule,
+    CarModule,
+    CarAccessModule,
+    DocumentModule,
+    MaintenanceRecordModule,
+    CarMaintenanceSettingsModule,
+    CarMaintenanceProfilesModule,
+    UserSettingsModule,
+  ],
   controllers: [BootstrapController],
   providers: [BootstrapService],
 })

@@ -7,10 +7,16 @@ import { AuthController } from './auth.controller';
 import { PrismaService } from '../../prisma/prisma.service';
 import { JwtStrategy } from './jwt.strategy';
 import { LegalModule } from '../legal/legal.module';
+import { AuthSessionService } from './auth-session.service';
+import { AppleModule } from './apple/apple.module';
+import { AppleAuthController } from './apple/apple-auth.controller';
+import { AppleAccountService } from './apple/apple-account.service';
+import { AppleStateService } from './apple/apple-state.service';
 
 @Module({
   imports: [
     LegalModule,
+    AppleModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
@@ -21,8 +27,16 @@ import { LegalModule } from '../legal/legal.module';
     }),
     ConfigModule,
   ],
-  providers: [AuthService, GoogleStrategy, PrismaService, JwtStrategy],
-  controllers: [AuthController],
+  providers: [
+    AuthService,
+    AuthSessionService,
+    AppleAccountService,
+    AppleStateService,
+    GoogleStrategy,
+    PrismaService,
+    JwtStrategy,
+  ],
+  controllers: [AuthController, AppleAuthController],
   exports: [AuthService, JwtModule],
 })
 export class AuthModule {}

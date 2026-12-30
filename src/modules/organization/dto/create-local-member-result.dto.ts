@@ -11,6 +11,8 @@ export class LocalAccountCredentialsDto {
 }
 
 export class CreateLocalMemberResultDto {
-  @ApiProperty({ type: OrganizationMembershipDto }) membership: OrganizationMembershipDto;
-  @ApiProperty({ type: LocalAccountCredentialsDto }) credentials: LocalAccountCredentialsDto;
+  @ApiProperty({ type: OrganizationMembershipDto })
+  membership: OrganizationMembershipDto;
+  @ApiProperty({ type: LocalAccountCredentialsDto })
+  credentials: LocalAccountCredentialsDto;
 }

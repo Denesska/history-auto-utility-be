@@ -12,6 +12,10 @@ generator client {
 model User {
   id                            Int                       @id @default(autoincrement())
   google_id                     String                    @unique
+  /// Apple's stable user identifier (`sub`) for "Sign in with Apple"; null until the account uses it.
+  apple_sub                     String?                   @unique
+  /// Encrypted (FieldEncryptionService) map of Apple client id -> refresh token, kept only to revoke it when the account is deleted.
+  apple_tokens                  String?
   email                         String                    @unique
   first_name                    String
   last_name                     String
@@ -26,6 +30,8 @@ model User {
   cars                          Car[]
   trips                         Trip[]
   trip_accesses                 TripUserAccess[]          @relation("TripAccessUser")
+  hidden_trips           TripHidden[]      @relation("TripHiddenUser")
+  hidden_journal_entries BlogEntryHidden[] @relation("BlogEntryHiddenUser")
   trip_invites_sent             TripUserAccess[]          @relation("TripAccessInvitedBy")
   trip_expenses                 TripExpense[]
   trip_moments                  TripMoment[]
@@ -52,6 +58,8 @@ model User {
   ai_user_limit                 AiUserLimit?
   push_tokens                   PushToken[]
   reminders_sent                DocumentReminderSent[]
+  /// Documents without a car (type OTHER).
+  documents                     Document[]
   maintenance_reminders_sent    MaintenanceReminderSent[]
   reminder_snoozes              ReminderSnooze[]
   car_reminder_mutes            CarReminderMute[]
@@ -297,7 +305,7 @@ enum DocumentExpiryType {
 model DocumentReminderSent {
   id          Int      @id @default(autoincrement())
   user_id     Int
-  car_id      Int
+  car_id      Int?
   /// Document.document_type ('RCA', 'ITP', 'ROV', 'CASCO', ...); a non-home vignette is 'ROV:<country>'.
   doc_type    String
   expiry_date DateTime
@@ -308,7 +316,7 @@ model DocumentReminderSent {
   email_sent  Boolean  @default(true)
 
   user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  car  Car  @relation(fields: [car_id], references: [id], onDelete: Cascade)
+  car  Car? @relation(fields: [car_id], references: [id], onDelete: Cascade)
 
   @@unique([user_id, car_id, doc_type, expiry_date, days_before])
 }
@@ -344,7 +352,7 @@ enum ReminderSnoozeKind {
 model ReminderSnooze {
   id              Int                @id @default(autoincrement())
   user_id         Int
-  car_id          Int
+  car_id          Int?
   kind            ReminderSnoozeKind
   /// DOCUMENT: Document.id. MAINTENANCE_PLAN: '<CATEGORY>:<last record id>'. MAINTENANCE_RECORD: MaintenanceRecord.id.
   item_key        String
@@ -355,7 +363,7 @@ model ReminderSnooze {
   created_at      DateTime           @default(now())
 
   user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
-  car  Car  @relation(fields: [car_id], references: [id], onDelete: Cascade)
+  car  Car? @relation(fields: [car_id], references: [id], onDelete: Cascade)
 
   @@unique([user_id, kind, item_key])
 }
@@ -402,8 +410,13 @@ model CarPhoto {
 
 model Document {
   id                   Int       @id @default(autoincrement())
-  car_id               Int
+  car_id               Int?
+  /// Owner of a document that has no car (OTHER only, personal); null when car_id is set.
+  user_id              Int?
   document_type        String
+  /// Name and free note given by the user; only used by document_type OTHER, null otherwise.
+  title                String?   @db.VarChar(100)
+  notes                String?   @db.VarChar(1000)
   issue_date           DateTime?
   expiry_date          DateTime?
   provider             String?
@@ -432,7 +445,8 @@ model Document {
   /// 'BNR' when fetched automatically, 'MANUAL' when supplied by the client; null for RON.
   exchange_rate_source String?
   created_at           DateTime  @default(now())
-  car                  Car       @relation(fields: [car_id], references: [id], onDelete: Cascade)
+  car                  Car?      @relation(fields: [car_id], references: [id], onDelete: Cascade)
+  user                 User?     @relation(fields: [user_id], references: [id], onDelete: Cascade)
   // Optional link into the supplier directory (e.g. the broker an RCA/CASCO
   // policy was issued through). `provider` above stays free text — this is
   // the structured link, independent of it.
@@ -440,6 +454,8 @@ model Document {
   supplier             Supplier? @relation(fields: [supplier_id], references: [id], onDelete: SetNull)
   /// Trip expense that bought this vignette (set when created from a trip).
   trip_expense         TripExpense?
+
+  @@index([user_id])
 }
 
 model MaintenanceRecord {
@@ -750,6 +766,7 @@ model BlogEntry {
   tags             BlogTag[]
   images           BlogImage[]
   trips            Trip[]
+  hidden_by        BlogEntryHidden[]
 
   @@index([user_id])
   @@index([car_id])
@@ -1336,9 +1353,36 @@ model Trip {
   expenses         TripExpense[]
   moments          TripMoment[]
   shared_users     TripUserAccess[]
+  hidden_by        TripHidden[]
 
   @@index([car_id])
   @@index([journal_entry_id])
+}
+
+/// "Remove for me": the trip leaves this user's lists; nothing changes for the others.
+model TripHidden {
+  trip_id    Int
+  trip       Trip     @relation(fields: [trip_id], references: [id], onDelete: Cascade)
+  user_id    Int
+  user       User     @relation("TripHiddenUser", fields: [user_id], references: [id], onDelete: Cascade)
+  created_at DateTime @default(now())
+
+  @@id([trip_id, user_id])
+  @@index([user_id])
+  @@map("trip_hidden")
+}
+
+/// A shared trip story a reader removed from their own Journal.
+model BlogEntryHidden {
+  blog_entry_id Int
+  blog_entry    BlogEntry @relation(fields: [blog_entry_id], references: [id], onDelete: Cascade)
+  user_id       Int
+  user          User      @relation("BlogEntryHiddenUser", fields: [user_id], references: [id], onDelete: Cascade)
+  created_at    DateTime  @default(now())
+
+  @@id([blog_entry_id, user_id])
+  @@index([user_id])
+  @@map("blog_entry_hidden")
 }
 
 /// A trip shared with another app user (no roles: full read/write on the trip, not on the car). Pending = accepted_at null.

@@ -19,12 +19,20 @@ export function daysText(n: number, lang: MailLang): string {
   return n === 1 ? '1 zi' : r >= 1 && r <= 19 ? `${n} zile` : `${n} de zile`;
 }
 
-const DATE_LOCALES: Record<string, string> = { en: 'en-GB', ro: 'ro-RO', ru: 'ru-RU' };
+const DATE_LOCALES: Record<string, string> = {
+  en: 'en-GB',
+  ro: 'ro-RO',
+  ru: 'ru-RU',
+};
 
 /** Long-month date ("5 March 2026" / "5 martie 2026") in the recipient's language; unknown codes go straight to Intl, falling back to en-GB. */
 export function formatDate(date: Date | string, lang: string): string {
   const d = new Date(date);
-  const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric' };
+  const opts: Intl.DateTimeFormatOptions = {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  };
   try {
     return d.toLocaleDateString(DATE_LOCALES[lang] ?? lang, opts);
   } catch {

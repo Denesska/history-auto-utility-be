@@ -51,14 +51,14 @@ const BLOB_SEGMENT_COUNT = 4;
  * storing a party payload in the clear is not an acceptable fallback.
  */
 export class FieldEncryptionNotConfiguredError extends Error {
-    constructor() {
-        super(
-            `${KEY_ENV_VAR} is not configured or is not a valid key. ` +
-                `Expected a base64-encoded string decoding to exactly ${KEY_LENGTH} bytes ` +
-                `(e.g. the output of: openssl rand -base64 ${KEY_LENGTH}).`,
-        );
-        this.name = 'FieldEncryptionNotConfiguredError';
-    }
+  constructor() {
+    super(
+      `${KEY_ENV_VAR} is not configured or is not a valid key. ` +
+        `Expected a base64-encoded string decoding to exactly ${KEY_LENGTH} bytes ` +
+        `(e.g. the output of: openssl rand -base64 ${KEY_LENGTH}).`,
+    );
+    this.name = 'FieldEncryptionNotConfiguredError';
+  }
 }
 
 /**
@@ -71,10 +71,10 @@ export class FieldEncryptionNotConfiguredError extends Error {
  * different incidents that should not be triaged from the same alert.
  */
 export class MalformedEncryptedFieldError extends Error {
-    constructor(reason: string) {
-        super(`Encrypted field is malformed: ${reason}.`);
-        this.name = 'MalformedEncryptedFieldError';
-    }
+  constructor(reason: string) {
+    super(`Encrypted field is malformed: ${reason}.`);
+    this.name = 'MalformedEncryptedFieldError';
+  }
 }
 
 /**
@@ -88,10 +88,12 @@ export class MalformedEncryptedFieldError extends Error {
  * tell them apart, and guessing in an error string would be misleading during an incident.
  */
 export class FieldDecryptionError extends Error {
-    constructor() {
-        super('Encrypted field failed authentication — it was modified, or encrypted with a different key.');
-        this.name = 'FieldDecryptionError';
-    }
+  constructor() {
+    super(
+      'Encrypted field failed authentication — it was modified, or encrypted with a different key.',
+    );
+    this.name = 'FieldDecryptionError';
+  }
 }
 
 /**
@@ -115,193 +117,210 @@ export class FieldDecryptionError extends Error {
  */
 @Injectable()
 export class FieldEncryptionService {
-    private readonly logger = new Logger(FieldEncryptionService.name);
+  private readonly logger = new Logger(FieldEncryptionService.name);
 
-    /** Null whenever the env var is absent or unusable — the "feature disabled" state. */
-    private readonly key: Buffer | null;
+  /** Null whenever the env var is absent or unusable — the "feature disabled" state. */
+  private readonly key: Buffer | null;
 
-    constructor(private readonly config: ConfigService) {
-        this.key = this.loadKey();
+  constructor(private readonly config: ConfigService) {
+    this.key = this.loadKey();
+  }
+
+  /**
+   * True when a usable key is present. Callers that can offer a degraded experience
+   * (e.g. hide the contract feature) should branch on this instead of catching the
+   * not-configured error.
+   */
+  isConfigured(): boolean {
+    return this.key !== null;
+  }
+
+  /**
+   * JSON-serialises `value` and encrypts it into a single opaque blob, which is what the
+   * `data_encrypted` columns store. The whole party payload travels as one unit so that no
+   * field — not even a name — is individually queryable or individually leakable.
+   */
+  encryptObject<T>(value: T): string {
+    return this.encrypt(JSON.stringify(value));
+  }
+
+  /**
+   * Inverse of `encryptObject`. A blob that decrypts but does not parse as JSON is reported
+   * as malformed rather than as a decryption failure: the ciphertext was authentic, so the
+   * bug is in what we wrote, not in the storage layer.
+   */
+  decryptObject<T>(blob: string): T {
+    const plaintext = this.decrypt(blob);
+    try {
+      return JSON.parse(plaintext) as T;
+    } catch {
+      // The parse error's message can quote the offending plaintext, so it is discarded.
+      throw new MalformedEncryptedFieldError(
+        'decrypted payload is not valid JSON',
+      );
+    }
+  }
+
+  /**
+   * Encrypts a UTF-8 string into `v1.<iv>.<authTag>.<ciphertext>`, all three binary segments
+   * base64-encoded.
+   *
+   * The IV is freshly generated per call and is never derived, cached, counted or reused.
+   * This is not a tuning knob: reusing an IV across two encryptions under the same GCM key
+   * leaks the XOR of the two plaintexts and, worse, allows recovery of the authentication
+   * subkey — which would let an attacker forge blobs that verify. If you are editing this
+   * method, the `randomBytes` call stays inside it.
+   *
+   * Note: no additional authenticated data is bound to the blob, so the ciphertext is not
+   * tied to the row that holds it. An attacker who can already write to the database could
+   * move a blob between rows (it would still decrypt). Defending against that requires
+   * passing the row identity as AAD, which the storage layer does not have at encrypt time
+   * today; it is a deliberate, documented limitation rather than an oversight.
+   */
+  encrypt(plaintext: string): string {
+    const key = this.requireKey();
+    const iv = randomBytes(IV_LENGTH);
+
+    const cipher = createCipheriv(ALGORITHM, key, iv);
+    const ciphertext = Buffer.concat([
+      cipher.update(plaintext, 'utf8'),
+      cipher.final(),
+    ]);
+    const authTag = cipher.getAuthTag();
+
+    return [
+      CURRENT_VERSION,
+      iv.toString('base64'),
+      authTag.toString('base64'),
+      ciphertext.toString('base64'),
+    ].join(SEGMENT_SEPARATOR);
+  }
+
+  /**
+   * Parses and verifies a blob produced by `encrypt`.
+   *
+   * Structure is validated before any crypto runs so that a wiring mistake (a plaintext
+   * column, a truncated value, a future version) is reported as such instead of being
+   * funnelled into a generic authentication failure.
+   */
+  decrypt(blob: string): string {
+    const key = this.requireKey();
+
+    if (typeof blob !== 'string' || blob.length === 0) {
+      throw new MalformedEncryptedFieldError('value is empty');
     }
 
-    /**
-     * True when a usable key is present. Callers that can offer a degraded experience
-     * (e.g. hide the contract feature) should branch on this instead of catching the
-     * not-configured error.
-     */
-    isConfigured(): boolean {
-        return this.key !== null;
+    const segments = blob.split(SEGMENT_SEPARATOR);
+    if (segments.length !== BLOB_SEGMENT_COUNT) {
+      throw new MalformedEncryptedFieldError(
+        `expected ${BLOB_SEGMENT_COUNT} '${SEGMENT_SEPARATOR}'-separated segments, found ${segments.length}`,
+      );
     }
 
-    /**
-     * JSON-serialises `value` and encrypts it into a single opaque blob, which is what the
-     * `data_encrypted` columns store. The whole party payload travels as one unit so that no
-     * field — not even a name — is individually queryable or individually leakable.
-     */
-    encryptObject<T>(value: T): string {
-        return this.encrypt(JSON.stringify(value));
+    const [version, ivB64, authTagB64, ciphertextB64] = segments;
+
+    if (!SUPPORTED_VERSIONS.has(version)) {
+      // Naming the version is safe (it is a constant, not data) and is the single most
+      // useful fact during a rotation gone wrong.
+      throw new MalformedEncryptedFieldError(
+        `unsupported format version '${version}', this build reads [${[...SUPPORTED_VERSIONS].join(', ')}]`,
+      );
     }
 
-    /**
-     * Inverse of `encryptObject`. A blob that decrypts but does not parse as JSON is reported
-     * as malformed rather than as a decryption failure: the ciphertext was authentic, so the
-     * bug is in what we wrote, not in the storage layer.
-     */
-    decryptObject<T>(blob: string): T {
-        const plaintext = this.decrypt(blob);
-        try {
-            return JSON.parse(plaintext) as T;
-        } catch {
-            // The parse error's message can quote the offending plaintext, so it is discarded.
-            throw new MalformedEncryptedFieldError('decrypted payload is not valid JSON');
-        }
+    const iv = Buffer.from(ivB64, 'base64');
+    const authTag = Buffer.from(authTagB64, 'base64');
+    const ciphertext = Buffer.from(ciphertextB64, 'base64');
+
+    // Length checks, not value checks — `setAuthTag` throws a confusingly-worded error for
+    // a wrong-sized tag, and that would be misfiled as tampering.
+    if (iv.length !== IV_LENGTH) {
+      throw new MalformedEncryptedFieldError(
+        `IV segment is ${iv.length} bytes, expected ${IV_LENGTH}`,
+      );
+    }
+    if (authTag.length !== AUTH_TAG_LENGTH) {
+      throw new MalformedEncryptedFieldError(
+        `auth tag segment is ${authTag.length} bytes, expected ${AUTH_TAG_LENGTH}`,
+      );
     }
 
-    /**
-     * Encrypts a UTF-8 string into `v1.<iv>.<authTag>.<ciphertext>`, all three binary segments
-     * base64-encoded.
-     *
-     * The IV is freshly generated per call and is never derived, cached, counted or reused.
-     * This is not a tuning knob: reusing an IV across two encryptions under the same GCM key
-     * leaks the XOR of the two plaintexts and, worse, allows recovery of the authentication
-     * subkey — which would let an attacker forge blobs that verify. If you are editing this
-     * method, the `randomBytes` call stays inside it.
-     *
-     * Note: no additional authenticated data is bound to the blob, so the ciphertext is not
-     * tied to the row that holds it. An attacker who can already write to the database could
-     * move a blob between rows (it would still decrypt). Defending against that requires
-     * passing the row identity as AAD, which the storage layer does not have at encrypt time
-     * today; it is a deliberate, documented limitation rather than an oversight.
-     */
-    encrypt(plaintext: string): string {
-        const key = this.requireKey();
-        const iv = randomBytes(IV_LENGTH);
+    try {
+      const decipher = createDecipheriv(ALGORITHM, key, iv);
+      decipher.setAuthTag(authTag);
+      return Buffer.concat([
+        decipher.update(ciphertext),
+        decipher.final(),
+      ]).toString('utf8');
+    } catch {
+      // The underlying error is swallowed rather than wrapped: it carries no useful detail
+      // beyond "did not authenticate", and re-throwing it risks a future Node version
+      // including buffer contents in the message.
+      throw new FieldDecryptionError();
+    }
+  }
 
-        const cipher = createCipheriv(ALGORITHM, key, iv);
-        const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-        const authTag = cipher.getAuthTag();
+  private requireKey(): Buffer {
+    if (!this.key) {
+      throw new FieldEncryptionNotConfiguredError();
+    }
+    return this.key;
+  }
 
-        return [CURRENT_VERSION, iv.toString('base64'), authTag.toString('base64'), ciphertext.toString('base64')].join(
-            SEGMENT_SEPARATOR,
-        );
+  /**
+   * Reads and validates the key at construction.
+   *
+   * Returns null (plus a warning) instead of throwing, for the shared-checkout reason in the
+   * class doc. The warning deliberately states only whether the variable was absent or
+   * unusable — never the value, not even a prefix or a length, since both narrow a brute
+   * force. The precise expectation ("base64, 32 bytes") lives in the thrown error so an
+   * operator who hits it at runtime gets the full recipe.
+   */
+  private loadKey(): Buffer | null {
+    const raw = this.config.get<string>(KEY_ENV_VAR);
+
+    if (!raw || raw.trim().length === 0) {
+      this.logger.warn(
+        `${KEY_ENV_VAR} is not set — sale-contract field encryption is disabled.`,
+      );
+      return null;
     }
 
-    /**
-     * Parses and verifies a blob produced by `encrypt`.
-     *
-     * Structure is validated before any crypto runs so that a wiring mistake (a plaintext
-     * column, a truncated value, a future version) is reported as such instead of being
-     * funnelled into a generic authentication failure.
-     */
-    decrypt(blob: string): string {
-        const key = this.requireKey();
-
-        if (typeof blob !== 'string' || blob.length === 0) {
-            throw new MalformedEncryptedFieldError('value is empty');
-        }
-
-        const segments = blob.split(SEGMENT_SEPARATOR);
-        if (segments.length !== BLOB_SEGMENT_COUNT) {
-            throw new MalformedEncryptedFieldError(
-                `expected ${BLOB_SEGMENT_COUNT} '${SEGMENT_SEPARATOR}'-separated segments, found ${segments.length}`,
-            );
-        }
-
-        const [version, ivB64, authTagB64, ciphertextB64] = segments;
-
-        if (!SUPPORTED_VERSIONS.has(version)) {
-            // Naming the version is safe (it is a constant, not data) and is the single most
-            // useful fact during a rotation gone wrong.
-            throw new MalformedEncryptedFieldError(
-                `unsupported format version '${version}', this build reads [${[...SUPPORTED_VERSIONS].join(', ')}]`,
-            );
-        }
-
-        const iv = Buffer.from(ivB64, 'base64');
-        const authTag = Buffer.from(authTagB64, 'base64');
-        const ciphertext = Buffer.from(ciphertextB64, 'base64');
-
-        // Length checks, not value checks — `setAuthTag` throws a confusingly-worded error for
-        // a wrong-sized tag, and that would be misfiled as tampering.
-        if (iv.length !== IV_LENGTH) {
-            throw new MalformedEncryptedFieldError(`IV segment is ${iv.length} bytes, expected ${IV_LENGTH}`);
-        }
-        if (authTag.length !== AUTH_TAG_LENGTH) {
-            throw new MalformedEncryptedFieldError(
-                `auth tag segment is ${authTag.length} bytes, expected ${AUTH_TAG_LENGTH}`,
-            );
-        }
-
-        try {
-            const decipher = createDecipheriv(ALGORITHM, key, iv);
-            decipher.setAuthTag(authTag);
-            return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
-        } catch {
-            // The underlying error is swallowed rather than wrapped: it carries no useful detail
-            // beyond "did not authenticate", and re-throwing it risks a future Node version
-            // including buffer contents in the message.
-            throw new FieldDecryptionError();
-        }
+    const trimmed = raw.trim();
+    let decoded: Buffer;
+    try {
+      decoded = Buffer.from(trimmed, 'base64');
+    } catch {
+      decoded = Buffer.alloc(0);
     }
 
-    private requireKey(): Buffer {
-        if (!this.key) {
-            throw new FieldEncryptionNotConfiguredError();
-        }
-        return this.key;
+    if (decoded.length !== KEY_LENGTH) {
+      this.logger.warn(
+        `${KEY_ENV_VAR} is set but is not a base64-encoded ${KEY_LENGTH}-byte key — ` +
+          'sale-contract field encryption is disabled.',
+      );
+      return null;
     }
 
-    /**
-     * Reads and validates the key at construction.
-     *
-     * Returns null (plus a warning) instead of throwing, for the shared-checkout reason in the
-     * class doc. The warning deliberately states only whether the variable was absent or
-     * unusable — never the value, not even a prefix or a length, since both narrow a brute
-     * force. The precise expectation ("base64, 32 bytes") lives in the thrown error so an
-     * operator who hits it at runtime gets the full recipe.
-     */
-    private loadKey(): Buffer | null {
-        const raw = this.config.get<string>(KEY_ENV_VAR);
-
-        if (!raw || raw.trim().length === 0) {
-            this.logger.warn(`${KEY_ENV_VAR} is not set — sale-contract field encryption is disabled.`);
-            return null;
-        }
-
-        const trimmed = raw.trim();
-        let decoded: Buffer;
-        try {
-            decoded = Buffer.from(trimmed, 'base64');
-        } catch {
-            decoded = Buffer.alloc(0);
-        }
-
-        if (decoded.length !== KEY_LENGTH) {
-            this.logger.warn(
-                `${KEY_ENV_VAR} is set but is not a base64-encoded ${KEY_LENGTH}-byte key — ` +
-                    'sale-contract field encryption is disabled.',
-            );
-            return null;
-        }
-
-        // Node's base64 decoder silently discards characters it does not recognise, so a
-        // mangled key (a truncated paste, a stray quote, a hex string) can still decode to
-        // something 32 bytes long. Re-encoding and comparing catches that class of typo, which
-        // is otherwise only discovered when rows encrypted under the wrong key fail to decrypt.
-        if (normaliseBase64(decoded.toString('base64')) !== normaliseBase64(trimmed)) {
-            this.logger.warn(
-                `${KEY_ENV_VAR} is set but is not cleanly base64-encoded — ` +
-                    'sale-contract field encryption is disabled.',
-            );
-            return null;
-        }
-
-        return decoded;
+    // Node's base64 decoder silently discards characters it does not recognise, so a
+    // mangled key (a truncated paste, a stray quote, a hex string) can still decode to
+    // something 32 bytes long. Re-encoding and comparing catches that class of typo, which
+    // is otherwise only discovered when rows encrypted under the wrong key fail to decrypt.
+    if (
+      normaliseBase64(decoded.toString('base64')) !== normaliseBase64(trimmed)
+    ) {
+      this.logger.warn(
+        `${KEY_ENV_VAR} is set but is not cleanly base64-encoded — ` +
+          'sale-contract field encryption is disabled.',
+      );
+      return null;
     }
+
+    return decoded;
+  }
 }
 
 /** Strips padding and folds the base64url alphabet onto base64, so equivalent spellings of the
  *  same key material compare equal. */
 function normaliseBase64(value: string): string {
-    return value.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+  return value.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
 }

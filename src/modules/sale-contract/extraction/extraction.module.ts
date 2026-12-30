@@ -18,7 +18,15 @@ import { CloudflareIdentityProvider } from './cloudflare-identity.provider';
  * intentionally not wired up here.
  */
 @Module({
-    providers: [ClaudeIdentityProvider, CloudflareIdentityProvider, IdentityExtractionService],
-    exports: [IdentityExtractionService, ClaudeIdentityProvider, CloudflareIdentityProvider],
+  providers: [
+    ClaudeIdentityProvider,
+    CloudflareIdentityProvider,
+    IdentityExtractionService,
+  ],
+  exports: [
+    IdentityExtractionService,
+    ClaudeIdentityProvider,
+    CloudflareIdentityProvider,
+  ],
 })
 export class ExtractionModule {}

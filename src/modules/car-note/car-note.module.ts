@@ -5,9 +5,9 @@ import { PrismaModule } from '../../prisma/prisma.module';
 import { CarAccessModule } from '../car-access/car-access.module';
 
 @Module({
-    imports: [PrismaModule, CarAccessModule],
-    controllers: [CarNoteController],
-    providers: [CarNoteService],
-    exports: [CarNoteService],
+  imports: [PrismaModule, CarAccessModule],
+  controllers: [CarNoteController],
+  providers: [CarNoteService],
+  exports: [CarNoteService],
 })
 export class CarNoteModule {}

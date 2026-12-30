@@ -41,7 +41,9 @@ export class LocalUploadService {
         await unlink(join(process.cwd(), path));
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
-        this.logger.error(`Could not remove an uploaded file: ${(err as Error).message}`);
+        this.logger.error(
+          `Could not remove an uploaded file: ${(err as Error).message}`,
+        );
       }
     }
   }
@@ -51,9 +53,11 @@ export class LocalUploadService {
       this.prisma.carPhoto.count({ where: { url: { contains: path } } }),
       this.prisma.document.count({ where: { file_url: { contains: path } } }),
       this.prisma.blogImage.count({ where: { url: { contains: path } } }),
-      this.prisma.blogEntry.count({ where: { cover_image_url: { contains: path } } }),
+      this.prisma.blogEntry.count({
+        where: { cover_image_url: { contains: path } },
+      }),
     ]);
-    if (counts.some(count => count > 0)) return true;
+    if (counts.some((count) => count > 0)) return true;
 
     const [{ used }] = await this.prisma.$queryRaw<{ used: boolean }[]>`
       SELECT EXISTS (
