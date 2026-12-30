@@ -57,7 +57,6 @@ export class AccountService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException();
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { password_hash, refresh_token, ...profile } = user as any;
 
     const [

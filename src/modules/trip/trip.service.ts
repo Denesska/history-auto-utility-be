@@ -1058,7 +1058,6 @@ export class TripService {
     const { moment, trip } = await this.findMomentOrNotFound(momentId, userId);
     const text =
       dto.text !== undefined ? (dto.text?.trim() ?? '') : moment.text;
-    const rating = dto.rating !== undefined ? dto.rating : moment.rating;
     if (dto.expense_id != null)
       await this.assertExpenseInTrip(dto.expense_id, moment.trip_id);
     const updated = await this.prisma.tripMoment.update({

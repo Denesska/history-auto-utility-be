@@ -1,4 +1,6 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Sharp's callable CommonJS export needs import assignment with esModuleInterop:false.
 import sharp = require('sharp');
 import { IdentityExtractionService } from './identity-extraction.service';
 import { ClaudeIdentityProvider } from './claude-identity.provider';
@@ -283,7 +285,7 @@ describe('IdentityExtractionService', () => {
       const spies = (['log', 'warn', 'error', 'debug', 'verbose'] as const).map(
         (level) =>
           jest
-            .spyOn(require('@nestjs/common').Logger.prototype, level)
+            .spyOn(Logger.prototype, level)
             .mockImplementation((...args: unknown[]) => {
               written.push(args.map(String).join(' '));
             }),

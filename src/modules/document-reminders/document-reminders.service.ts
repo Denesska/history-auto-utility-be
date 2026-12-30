@@ -10,7 +10,6 @@ import {
   ReminderSnooze,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { MailLang } from '../mail/templates/base-email.template';
 import { normalizeDocKind } from '../mail/templates/document-expiring.template';
 import { MailService } from '../mail/mail.service';
 import { NotificationsService } from '../notifications/notifications.service';

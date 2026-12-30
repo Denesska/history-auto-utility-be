@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
 // jszip is exceljs's own dependency; used only to normalise the package before loading (see normalizePackage).
-import JSZip = require('jszip');
+import * as JSZip from 'jszip';
 
 export const BMW_IMPORT_INVALID_FILE = 'BMW_IMPORT_INVALID_FILE';
 export const BMW_IMPORT_NO_ROWS = 'BMW_IMPORT_NO_ROWS';

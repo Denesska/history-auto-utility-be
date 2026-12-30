@@ -173,7 +173,6 @@ describe('parseBmwChargingFile', () => {
   (sample ? it : it.skip)('parses the real sample (BMW_SAMPLE)', async () => {
     const f = await parseBmwChargingFile(fs.readFileSync(sample!));
     const cap = estimateBatteryCapacity(f.rows);
-    // eslint-disable-next-line no-console
     console.log(
       JSON.stringify({ ...f, rows: undefined, count: f.rows.length, cap }),
       '\n',

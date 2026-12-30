@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { mkdir, writeFile } from 'fs/promises';
 import { join } from 'path';
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Sharp's callable CommonJS export needs import assignment with esModuleInterop:false.
 import sharp = require('sharp');
 
 export const BLOG_IMAGE_DIR = './uploads/blog';

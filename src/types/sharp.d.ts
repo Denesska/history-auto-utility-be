@@ -11,6 +11,7 @@
 // `import sharp = require('sharp')` actually gets at runtime. Only affects
 // types; nothing here is emitted.
 declare module 'sharp' {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- Keep the CommonJS export = declaration, matching the runtime entry point.
   import sharp = require('sharp/lib/index');
   export = sharp;
 }

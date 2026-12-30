@@ -7,6 +7,7 @@ import { ConfigService } from '@nestjs/config';
 import { GoogleGenAI, Part, Schema } from '@google/genai';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Sharp's callable CommonJS export needs import assignment with esModuleInterop:false.
 import sharp = require('sharp');
 import { getRequestSessionContext } from '../../../common/context/request-context';
 import { AiFeature } from '../../ai-usage/ai-features';

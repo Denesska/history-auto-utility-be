@@ -33,9 +33,9 @@
  * document.
  */
 
-/* eslint-disable @typescript-eslint/no-var-requires */
 import * as fs from 'fs';
 import * as path from 'path';
+import { createRequire } from 'node:module';
 import { FieldMap, FieldMapEntry, MarkMapEntry } from './field-map.types';
 
 // pdf.js needs a DOM to bind fonts for *rendering*. We never render, but the
@@ -54,7 +54,9 @@ if (typeof (global as any).document === 'undefined') {
   };
 }
 
-const pdfjs = require('pdf-parse/lib/pdf.js/v1.10.100/build/pdf.js');
+// Load this legacy CommonJS module only after the DOM stub above is installed.
+const requirePdfJs = createRequire(__filename);
+const pdfjs = requirePdfJs('pdf-parse/lib/pdf.js/v1.10.100/build/pdf.js');
 
 const TEMPLATE_PATH = path.join(
   __dirname,
@@ -666,7 +668,6 @@ export async function buildFieldMap(): Promise<FieldMap> {
     unmapped,
   };
 
-  // eslint-disable-next-line no-console
   console.log(
     `Found ${totalRuns} dotted runs: ${Object.keys(fields).length} fields mapped, ${unmapped.length} deliberately left blank.`,
   );
@@ -685,12 +686,10 @@ if (require.main === module) {
         `${JSON.stringify(map, null, 2)}\n`,
         'utf8',
       );
-      // eslint-disable-next-line no-console
       console.log(`Wrote ${OUTPUT_PATH}`);
       process.exit(0);
     })
     .catch((err) => {
-      // eslint-disable-next-line no-console
       console.error(err);
       process.exit(1);
     });

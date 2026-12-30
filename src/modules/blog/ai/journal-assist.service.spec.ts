@@ -42,7 +42,6 @@ function setup(used: { day: number; week: number } = { day: 0, week: 0 }) {
     assertSeries: jest.fn(async () => ({ id: 3, title: 'Restaurare' })),
   };
   const ai = {
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     json: jest.fn(
       async (_request: { feature: string; parts: { text?: string }[] }) => ({
         title: 'Grund pe prag',
