@@ -11,9 +11,11 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { CarAccessService } from '../car-access/car-access.service';
 import { MS_PER_DAY, startOfDay } from '../../common/reminders/reminder.util';
+import { canAccessCarlessDocument } from '../document/document-access';
 
 export interface SnoozeIdentity {
-  carId: number;
+  /** Null for a document that belongs to no car. */
+  carId: number | null;
   kind: ReminderSnoozeKind;
   itemKey: string;
 }
@@ -86,7 +88,9 @@ export class ReminderSnoozeService {
     days: 7 | 30 | null,
   ): Promise<{ until: Date | null }> {
     const identity = await this.identityOf(userId, notificationId);
-    await this.carAccess.assertHasAccess(identity.carId, userId);
+    // Without a car, identityOf has already checked the document is the user's own.
+    if (identity.carId != null)
+      await this.carAccess.assertHasAccess(identity.carId, userId);
 
     const until =
       days == null
@@ -186,12 +190,20 @@ export class ReminderSnoozeService {
       throw new NotFoundException('Notification not found');
     const d = (n.data ?? {}) as Record<string, unknown>;
     const carId = typeof d.carId === 'number' ? d.carId : null;
-    if (carId == null)
-      throw new BadRequestException('Notification cannot be snoozed');
 
     if (n.type === 'DOCUMENT_EXPIRING' && typeof d.docId === 'number') {
-      return { carId, kind: 'DOCUMENT', itemKey: String(d.docId) };
+      return {
+        // An OTHER document (it has a title) may have moved since the notification was sent.
+        carId:
+          carId == null || typeof d.title === 'string'
+            ? await this.currentCarOf(userId, d.docId, carId)
+            : carId,
+        kind: 'DOCUMENT',
+        itemKey: String(d.docId),
+      };
     }
+    if (carId == null)
+      throw new BadRequestException('Notification cannot be snoozed');
     if (n.type === 'MAINTENANCE_DUE' && typeof d.recordId === 'number') {
       return d.stage === 'EXPIRY'
         ? { carId, kind: 'MAINTENANCE_RECORD', itemKey: String(d.recordId) }
@@ -202,5 +214,21 @@ export class ReminderSnoozeService {
           };
     }
     throw new BadRequestException('Notification cannot be snoozed');
+  }
+
+  private async currentCarOf(
+    userId: number,
+    documentId: number,
+    notifiedCarId: number | null,
+  ): Promise<number | null> {
+    const document = await this.prisma.document.findUnique({
+      where: { id: documentId },
+      select: { car_id: true, user_id: true },
+    });
+    if (document?.car_id != null) return document.car_id;
+    if (document && canAccessCarlessDocument(document, userId)) return null;
+    // Deleted document of a car: the car's access rule still applies.
+    if (!document && notifiedCarId != null) return notifiedCarId;
+    throw new NotFoundException('Document not found');
   }
 }

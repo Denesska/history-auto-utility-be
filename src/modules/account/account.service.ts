@@ -85,6 +85,7 @@ export class AccountService {
       tripExpenses,
       tripMoments,
       tripAccess,
+      carlessDocuments,
     ] = await Promise.all([
       this.prisma.userSettings.findUnique({ where: { user_id: userId } }),
       // Personal cars only (organization_id null) — fleet cars belong to the organization.
@@ -185,6 +186,10 @@ export class AccountService {
           },
         },
       }),
+      // Documents not tied to any car (type OTHER) are not reached through `cars`.
+      this.prisma.document.findMany({
+        where: { user_id: userId, car_id: null },
+      }),
     ]);
 
     // The user's own saved identity (used to pre-fill sale contracts) is their
@@ -208,6 +213,7 @@ export class AccountService {
       profile,
       settings,
       cars,
+      documentsWithoutCar: carlessDocuments,
       carNicknames,
       carMaintenanceSettings,
       maintenanceProfiles,
@@ -297,35 +303,44 @@ export class AccountService {
 
     // Collect R2 keys BEFORE the transaction — once these rows are gone, the
     // keys they pointed to are gone with them.
-    const [personalCars, uploadedFiles, blogEntries, saleContracts] =
-      await Promise.all([
-        this.prisma.car.findMany({
-          where: { user_id: userId, organization_id: null },
-          select: {
-            id: true,
-            photos: { select: { url: true } },
-            documents: { select: { id: true, file_url: true } },
-            maintenanceRecords: { select: { id: true } },
-          },
-        }),
-        this.prisma.uploadedFile.findMany({
-          where: { user_id: userId },
-          select: { file_key: true },
-        }),
-        this.prisma.blogEntry.findMany({
-          where: { user_id: userId },
-          select: {
-            cover_image_url: true,
-            content: true,
-            content_json: true,
-            images: { select: { url: true } },
-          },
-        }),
-        this.prisma.saleContract.findMany({
-          where: { user_id: userId },
-          select: { pdf_key: true },
-        }),
-      ]);
+    const [
+      personalCars,
+      uploadedFiles,
+      blogEntries,
+      saleContracts,
+      carlessDocuments,
+    ] = await Promise.all([
+      this.prisma.car.findMany({
+        where: { user_id: userId, organization_id: null },
+        select: {
+          id: true,
+          photos: { select: { url: true } },
+          documents: { select: { id: true, file_url: true } },
+          maintenanceRecords: { select: { id: true } },
+        },
+      }),
+      this.prisma.uploadedFile.findMany({
+        where: { user_id: userId },
+        select: { file_key: true },
+      }),
+      this.prisma.blogEntry.findMany({
+        where: { user_id: userId },
+        select: {
+          cover_image_url: true,
+          content: true,
+          content_json: true,
+          images: { select: { url: true } },
+        },
+      }),
+      this.prisma.saleContract.findMany({
+        where: { user_id: userId },
+        select: { pdf_key: true },
+      }),
+      this.prisma.document.findMany({
+        where: { user_id: userId, car_id: null },
+        select: { id: true, file_url: true },
+      }),
+    ]);
 
     const storageKeys = new Set<string>();
     for (const car of personalCars) {
@@ -333,6 +348,8 @@ export class AccountService {
       for (const doc of car.documents)
         if (doc.file_url) storageKeys.add(doc.file_url);
     }
+    for (const doc of carlessDocuments)
+      if (doc.file_url) storageKeys.add(doc.file_url);
     for (const file of uploadedFiles)
       if (file.file_key) storageKeys.add(file.file_key);
     for (const entry of blogEntries) {
@@ -379,6 +396,11 @@ export class AccountService {
       // scoped to these specific cars (incl. other users' own overlays on them).
       const cars = await tx.car.deleteMany({
         where: { user_id: userId, organization_id: null },
+      });
+
+      // No car to cascade from, and the User row is only anonymized below.
+      await tx.document.deleteMany({
+        where: { user_id: userId, car_id: null },
       });
 
       const suppliersResult = await tx.supplier.deleteMany({
@@ -471,7 +493,10 @@ export class AccountService {
     );
     await this.attachments.removeFor(
       ['document'],
-      personalCars.flatMap((car) => car.documents.map((d) => d.id)),
+      [
+        ...personalCars.flatMap((car) => car.documents.map((d) => d.id)),
+        ...carlessDocuments.map((d) => d.id),
+      ],
     );
     await this.attachments.removeFor(
       ['maintenance', 'maintenance_invoice'],

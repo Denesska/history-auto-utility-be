@@ -30,6 +30,12 @@ import {
   RequestUploadDto,
 } from './dto/request-upload.dto';
 import {
+  assertOtherFile,
+  isAttachmentOnly,
+  OTHER_DOCUMENT_TYPE,
+} from './document-upload.rules';
+import { canAccessCarlessDocument } from '../document/document-access';
+import {
   ConfirmUploadResponseDto,
   ContextFileDto,
   ReadUrlResponseDto,
@@ -57,8 +63,17 @@ export class UploadService {
     userId: number,
     dto: RequestUploadDto,
   ): Promise<UploadResponseDto> {
-    this.validateSize(dto.mimeType, dto.size);
-    await this.assertContextAccess(userId, dto.contextType, dto.contextId);
+    const documentType = await this.assertContextAccess(
+      userId,
+      dto.contextType,
+      dto.contextId,
+    );
+    this.validateFile(
+      documentType,
+      dto.mimeType,
+      dto.originalFileName,
+      dto.size,
+    );
     await this.assertMayAttach(userId, dto.contextType, dto.contextId);
 
     const safeFileName = this.sanitizeFileName(dto.originalFileName);
@@ -106,7 +121,7 @@ export class UploadService {
     }
 
     // Checked again here: confirming is what links the file, and access may have changed since the request.
-    await this.assertContextAccess(
+    const documentType = await this.assertContextAccess(
       userId,
       record.context_type as ContextType,
       record.context_id,
@@ -117,10 +132,16 @@ export class UploadService {
       record.context_id,
     );
 
+    // The declared size is only the client's word (the presigned PUT does not enforce it).
+    const size =
+      record.context_type === 'document'
+        ? await this.assertStoredDocumentFile(record, documentType)
+        : record.size;
+
     const now = new Date();
     const updated = await this.prisma.uploadedFile.update({
       where: { id: fileId },
-      data: { status: 'UPLOADED', uploaded_at: now },
+      data: { status: 'UPLOADED', uploaded_at: now, size },
     });
 
     // Link back to the owning entity so its file_url always points to R2
@@ -130,7 +151,7 @@ export class UploadService {
         data: {
           file_url: record.file_key,
           file_name: record.original_file_name,
-          file_size: record.size,
+          file_size: size,
         },
       });
     }
@@ -158,7 +179,9 @@ export class UploadService {
     const readUrl = await this.storage.createPresignedGetUrl(
       record.file_key,
       this.expiresIn,
-      download ? record.original_file_name : undefined,
+      download || isAttachmentOnly(record.original_file_name)
+        ? record.original_file_name
+        : undefined,
     );
     return { readUrl, expiresIn: this.expiresIn };
   }
@@ -228,6 +251,8 @@ export class UploadService {
     contextType: ContextType,
     contextId: number,
   ): Promise<ContextFileDto[]> {
+    if (contextType === 'document')
+      await this.assertNotSomeoneElsesCarless(userId, contextId);
     // Trip receipts / memory photos are shared with everyone who can open the trip, not only their uploader.
     const sharedContext =
       this.isTripContext(contextType) &&
@@ -281,12 +306,13 @@ export class UploadService {
    * A file may only be attached to a record the user can access: documents, maintenance records, trip expenses and trip moments
    * follow their car's access rule, journal entries belong to their author. Without a context id
    * the upload is linked to nothing. Not Found for "no access" too, so ids can't be probed.
+   * For a document, returns its document_type (it decides which files it accepts).
    */
   private async assertContextAccess(
     userId: number,
     contextType: ContextType,
     contextId?: number | null,
-  ): Promise<void> {
+  ): Promise<string | undefined> {
     if (contextId == null) return;
     const notFound = () => new NotFoundException('Upload target not found');
 
@@ -301,15 +327,20 @@ export class UploadService {
 
     let carId: number | undefined;
     let tripId: number | undefined;
+    let documentType: string | undefined;
     if (contextType === 'car') {
       carId = contextId;
     } else if (contextType === 'document') {
-      carId = (
-        await this.prisma.document.findUnique({
-          where: { id: contextId },
-          select: { car_id: true },
-        })
-      )?.car_id;
+      const document = await this.prisma.document.findUnique({
+        where: { id: contextId },
+        select: { car_id: true, user_id: true, document_type: true },
+      });
+      if (document && document.car_id == null) {
+        if (!canAccessCarlessDocument(document, userId)) throw notFound();
+        return document.document_type;
+      }
+      carId = document?.car_id ?? undefined;
+      documentType = document?.document_type;
     } else if (
       contextType === 'maintenance' ||
       contextType === 'maintenance_invoice'
@@ -358,6 +389,42 @@ export class UploadService {
         }));
       if (!shared) throw notFound();
     }
+    return documentType;
+  }
+
+  /**
+   * Checks the object that actually reached the bucket against the document's limit and returns its
+   * real size. Too large: the object is removed and the upload row closed.
+   */
+  private async assertStoredDocumentFile(
+    record: {
+      id: number;
+      file_key: string;
+      mime_type: string;
+      original_file_name: string;
+    },
+    documentType: string | undefined,
+  ): Promise<number> {
+    if (!(await this.storage.objectExists(record.file_key))) {
+      throw new BadRequestException('The file has not been uploaded');
+    }
+    const size = await this.storage.getObjectSize(record.file_key);
+    try {
+      this.validateFile(
+        documentType,
+        record.mime_type,
+        record.original_file_name,
+        size,
+      );
+    } catch (err) {
+      await this.storage.deleteObject(record.file_key);
+      await this.prisma.uploadedFile.update({
+        where: { id: record.id },
+        data: { status: 'DELETED', deleted_at: new Date() },
+      });
+      throw err;
+    }
+    return size;
   }
 
   /** Adding a photo changes a trip memory, which only its author may do (everyone on the trip still sees them). */
@@ -403,6 +470,7 @@ export class UploadService {
     });
     if (!record || record.status === 'DELETED')
       throw new NotFoundException('File not found');
+    await this.assertRecordNotHidden(userId, record);
     if (record.user_id === userId) return record;
     const contextType = record.context_type as ContextType;
     if (
@@ -421,12 +489,51 @@ export class UploadService {
     });
     if (!record || record.status === 'DELETED')
       throw new NotFoundException('File not found');
+    await this.assertRecordNotHidden(userId, record);
     if (record.user_id !== userId)
       throw new ForbiddenException('Access denied');
     return record;
   }
 
-  private validateSize(mimeType: string, size: number): void {
+  private async assertRecordNotHidden(
+    userId: number,
+    record: { context_type: string; context_id: number | null },
+  ): Promise<void> {
+    if (record.context_type === 'document' && record.context_id != null)
+      await this.assertNotSomeoneElsesCarless(userId, record.context_id);
+  }
+
+  /**
+   * Having uploaded a file is not enough once its document has no car: someone the car was shared
+   * with may have uploaded it, and in the business context those documents don't exist.
+   */
+  private async assertNotSomeoneElsesCarless(
+    userId: number,
+    documentId: number,
+  ): Promise<void> {
+    const document = await this.prisma.document.findUnique({
+      where: { id: documentId },
+      select: { car_id: true, user_id: true },
+    });
+    if (
+      document &&
+      document.car_id == null &&
+      !canAccessCarlessDocument(document, userId)
+    ) {
+      throw new NotFoundException('File not found');
+    }
+  }
+
+  private validateFile(
+    documentType: string | undefined,
+    mimeType: string,
+    fileName: string,
+    size: number,
+  ): void {
+    if (documentType === OTHER_DOCUMENT_TYPE) {
+      assertOtherFile(mimeType, fileName, size);
+      return;
+    }
     if (!ALLOWED_MIME_TYPES.includes(mimeType as any)) {
       throw new BadRequestException(`Unsupported MIME type: ${mimeType}`);
     }

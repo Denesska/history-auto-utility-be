@@ -321,6 +321,7 @@ export class PushService {
       return documentExpiringPushText(lang, {
         carLabel: d.carLabel,
         docType: d.docType,
+        title: d.title,
         daysLeft: d.daysLeft,
       });
     }

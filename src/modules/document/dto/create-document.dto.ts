@@ -7,6 +7,7 @@ import {
   IsBoolean,
   Matches,
   IsPositive,
+  MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -15,9 +16,32 @@ export class CreateDocumentDto {
   @IsString()
   readonly document_type: string;
 
-  @ApiProperty({ example: 1 })
+  @ApiPropertyOptional({
+    example: 1,
+    nullable: true,
+    description:
+      'Required for every type except OTHER, which may belong to no car (personal accounts)',
+  })
+  @IsOptional()
   @IsInt()
-  readonly car_id: number;
+  readonly car_id?: number | null;
+
+  @ApiPropertyOptional({
+    example: 'Parking fine',
+    maxLength: 100,
+    description:
+      'Name of an OTHER document (required for it, ignored otherwise)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  readonly title?: string | null;
+
+  @ApiPropertyOptional({ maxLength: 1000, description: 'OTHER documents only' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  readonly notes?: string | null;
 
   @ApiPropertyOptional({ example: '2023-01-01' })
   @IsOptional()

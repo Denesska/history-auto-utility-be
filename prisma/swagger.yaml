@@ -91,6 +91,27 @@ paths:
       summary: "Invite a registered user to access a car"
       tags:
         - "car-access"
+  /api/car/{carId}/access/invitation:
+    get:
+      operationId: "CarAccessController_getPendingInvitation"
+      parameters:
+        - name: "carId"
+          required: true
+          in: "path"
+          schema:
+            type: "number"
+      responses:
+        200:
+          description: ""
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CarInvitationDto"
+      security:
+        - cookie: []
+      summary: "The caller's pending invitation to a car"
+      tags:
+        - "car-access"
   /api/car/{carId}/access/accept:
     post:
       operationId: "CarAccessController_acceptInvitation"
@@ -3048,6 +3069,18 @@ paths:
       summary: "Show the update screen again and push a notification to one or all outdated users"
       tags:
         - "admin"
+  /api/health/ready:
+    get:
+      operationId: "HealthController_ready"
+      parameters: []
+      responses:
+        200:
+          description: "Ready"
+        503:
+          description: "Not ready"
+      summary: "Check backend and database readiness"
+      tags:
+        - "health"
   /api/user-settings:
     get:
       operationId: "UserSettingsController_getSettings"
@@ -4887,6 +4920,43 @@ components:
       required:
         - "email"
         - "role"
+    CarInvitationDto:
+      type: "object"
+      properties:
+        car_id:
+          type: "number"
+        make:
+          type: "string"
+        model:
+          type: "string"
+        variant:
+          type: "string"
+          nullable: true
+        year:
+          type: "number"
+        license_plate:
+          type: "string"
+        role:
+          type: "string"
+          enum:
+            - "OWNER"
+            - "FULL"
+            - "USER"
+            - "MAINTENANCE"
+            - "VIEWER"
+        invited_by_name:
+          type: "string"
+        photo_url:
+          type: "string"
+          nullable: true
+      required:
+        - "car_id"
+        - "make"
+        - "model"
+        - "year"
+        - "license_plate"
+        - "role"
+        - "invited_by_name"
     ChangeRoleDto:
       type: "object"
       properties:
@@ -6407,6 +6477,17 @@ components:
             - "image/png"
             - "image/webp"
             - "application/pdf"
+            - "application/msword"
+            - "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            - "application/vnd.ms-excel"
+            - "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            - "application/vnd.ms-powerpoint"
+            - "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            - "application/vnd.oasis.opendocument.text"
+            - "application/vnd.oasis.opendocument.spreadsheet"
+            - "application/rtf"
+            - "text/plain"
+            - "text/csv"
         size:
           type: "number"
           example: 1048576
@@ -7751,6 +7832,16 @@ components:
         car_id:
           type: "number"
           example: 1
+          nullable: true
+          description: "Null only for an OTHER document that belongs to no car"
+        title:
+          type: "string"
+          nullable: true
+          description: "OTHER documents only"
+        notes:
+          type: "string"
+          nullable: true
+          description: "OTHER documents only"
         issue_date:
           format: "date-time"
           type: "string"
@@ -7836,7 +7927,6 @@ components:
       required:
         - "id"
         - "document_type"
-        - "car_id"
         - "is_active"
     CreateDocumentDto:
       type: "object"
@@ -7847,6 +7937,17 @@ components:
         car_id:
           type: "number"
           example: 1
+          nullable: true
+          description: "Required for every type except OTHER, which may belong to no car (personal accounts)"
+        title:
+          type: "string"
+          example: "Parking fine"
+          maxLength: 100
+          description: "Name of an OTHER document (required for it, ignored otherwise)"
+        notes:
+          type: "string"
+          maxLength: 1000
+          description: "OTHER documents only"
         issue_date:
           type: "string"
           example: "2023-01-01"
@@ -7902,7 +8003,6 @@ components:
           description: "Supplier directory entry this document was issued through (e.g. the broker for a policy). Must be a supplier the caller can see."
       required:
         - "document_type"
-        - "car_id"
     UpdateDocumentDto:
       type: "object"
       properties: {}

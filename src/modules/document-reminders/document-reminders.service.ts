@@ -55,7 +55,8 @@ export interface RunOptions {
 export interface ReminderCandidate {
   userId: number;
   email: string;
-  carId: number;
+  /** Null for a document that belongs to no car (then carLabel is empty). */
+  carId: number | null;
   carLabel: string;
   docType: string;
   expiresAt: Date;
@@ -149,6 +150,20 @@ export class DocumentRemindersService {
     );
     summary.carsScanned = cars.length;
 
+    // Documents without a car (OTHER, personal): reminded to their owner only.
+    const carless = await this.prisma.document.findMany({
+      where: {
+        car_id: null,
+        is_active: true,
+        expiry_date: { not: null },
+        ...(options.onlyUserId != null && { user_id: options.onlyUserId }),
+      },
+      include: { user: { include: { settings: true } } },
+    });
+    const ofTheseCars = {
+      OR: [{ car_id: { in: cars.map((c) => c.id) } }, { car_id: null }],
+    };
+
     // One query for every recipient's private car label (see CarUserNickname).
     const nicknameRows = await this.prisma.carUserNickname.findMany({
       where: { car_id: { in: cars.map((c) => c.id) } },
@@ -159,7 +174,7 @@ export class DocumentRemindersService {
 
     // Per-user snoozes of documents (ReminderSnooze, keyed by document id).
     const snoozeRows = await this.prisma.reminderSnooze.findMany({
-      where: { kind: 'DOCUMENT', car_id: { in: cars.map((c) => c.id) } },
+      where: { kind: 'DOCUMENT', ...ofTheseCars },
     });
     const snoozes = new Map<string, ReminderSnooze>(
       snoozeRows.map((r) => [snoozeMapKey(r.user_id, r.kind, r.item_key), r]),
@@ -175,11 +190,11 @@ export class DocumentRemindersService {
 
     // What was already sent, per user+car+type+expiry: a missed reminder is made up only when nothing covers it.
     const sentRows = await this.prisma.documentReminderSent.findMany({
-      where: { car_id: { in: cars.map((c) => c.id) } },
+      where: ofTheseCars,
     });
     const sentKey = (
       userId: number,
-      carId: number,
+      carId: number | null,
       docType: string,
       expiry: Date,
     ) => `${userId}:${carId}:${docType}:${expiry.getTime()}`;
@@ -189,6 +204,80 @@ export class DocumentRemindersService {
       sentOffsets.set(k, [...(sentOffsets.get(k) ?? []), r.days_before]);
     }
 
+    const remind = async (
+      user: UserWithSettings,
+      doc: Document,
+      docType: string,
+      daysLeft: number,
+      carId: number | null,
+      carLabel: string,
+      mutedUntil?: Date | null,
+    ): Promise<void> => {
+      const expiresAt = doc.expiry_date as Date;
+      const remindersEnabled = user.settings?.expiry_reminders_enabled ?? true;
+      const reminderDays =
+        user.settings?.expiry_reminder_days ?? DEFAULT_REMINDER_DAYS;
+      if (!remindersEnabled) return;
+      const snooze = snoozes.get(
+        snoozeMapKey(user.id, 'DOCUMENT', String(doc.id)),
+      );
+      const snoozed = snoozeState(snooze, today);
+      if (snoozed === 'silent') return;
+      const about = carId == null ? `document ${doc.id}` : `car ${carId}`;
+      if (snoozed === 'ended') {
+        // A timed snooze elapsed: ONE reminder now whatever the offsets say, then back to the normal cadence.
+        try {
+          await this.handleSnoozeEnd(
+            summary,
+            user,
+            carId,
+            carLabel,
+            doc,
+            docType,
+            daysLeft,
+            snooze as ReminderSnooze,
+          );
+        } catch (error) {
+          summary.failures++;
+          this.logger.error(
+            `Snooze-end reminder failed (user ${user.id}, ${about}, ${docType}): ${(error as Error).message}`,
+            (error as Error).stack,
+          );
+        }
+        return;
+      }
+      const offset = dueReminderOffset({
+        daysLeft,
+        reminderDays,
+        sentOffsets:
+          sentOffsets.get(sentKey(user.id, carId, docType, expiresAt)) ?? [],
+        expiresAt,
+        pausedUntil: [snooze?.until, mutedUntil],
+      });
+      if (offset == null) return;
+
+      try {
+        await this.handleReminder(
+          summary,
+          user,
+          carId,
+          carLabel,
+          docType,
+          expiresAt,
+          daysLeft,
+          offset,
+          doc.id,
+          doc.title,
+        );
+      } catch (error) {
+        summary.failures++;
+        this.logger.error(
+          `Reminder failed (user ${user.id}, ${about}, ${docType}, ${daysLeft}d): ${(error as Error).message}`,
+          (error as Error).stack,
+        );
+      }
+    };
+
     for (const car of cars) {
       const recipients = uniqueRecipients(car).filter(
         (u) =>
@@ -197,79 +286,30 @@ export class DocumentRemindersService {
       );
       for (const doc of this.currentDocuments(car.documents)) {
         summary.docsConsidered++;
-        const expiresAt = doc.expiry_date as Date;
-        const daysLeft = daysUntil(expiresAt, today);
+        const daysLeft = daysUntil(doc.expiry_date as Date, today);
         if (daysLeft < -SNOOZE_END_MAX_DAYS_EXPIRED) continue;
         const docType = this.dedupType(doc);
 
         for (const user of recipients) {
-          const remindersEnabled =
-            user.settings?.expiry_reminders_enabled ?? true;
-          const reminderDays =
-            user.settings?.expiry_reminder_days ?? DEFAULT_REMINDER_DAYS;
-          if (!remindersEnabled) continue;
-          const snooze = snoozes.get(
-            snoozeMapKey(user.id, 'DOCUMENT', String(doc.id)),
-          );
-          const snoozed = snoozeState(snooze, today);
-          if (snoozed === 'silent') continue;
-          if (snoozed === 'ended') {
-            // A timed snooze elapsed: ONE reminder now whatever the offsets say, then back to the normal cadence.
-            try {
-              await this.handleSnoozeEnd(
-                summary,
-                user,
-                car,
-                reminderCarLabel(car, nicknames.get(`${car.id}:${user.id}`)),
-                doc,
-                docType,
-                daysLeft,
-                snooze as ReminderSnooze,
-              );
-            } catch (error) {
-              summary.failures++;
-              this.logger.error(
-                `Snooze-end reminder failed (user ${user.id}, car ${car.id}, ${docType}): ${(error as Error).message}`,
-                (error as Error).stack,
-              );
-            }
-            continue;
-          }
-          const offset = dueReminderOffset({
+          await remind(
+            user,
+            doc,
+            docType,
             daysLeft,
-            reminderDays,
-            sentOffsets:
-              sentOffsets.get(sentKey(user.id, car.id, docType, expiresAt)) ??
-              [],
-            expiresAt,
-            pausedUntil: [
-              snooze?.until,
-              mutes.get(carMuteMapKey(user.id, car.id))?.until,
-            ],
-          });
-          if (offset == null) continue;
-
-          try {
-            await this.handleReminder(
-              summary,
-              user,
-              car,
-              reminderCarLabel(car, nicknames.get(`${car.id}:${user.id}`)),
-              docType,
-              expiresAt,
-              daysLeft,
-              offset,
-              doc.id,
-            );
-          } catch (error) {
-            summary.failures++;
-            this.logger.error(
-              `Reminder failed (user ${user.id}, car ${car.id}, ${docType}, ${daysLeft}d): ${(error as Error).message}`,
-              (error as Error).stack,
-            );
-          }
+            car.id,
+            reminderCarLabel(car, nicknames.get(`${car.id}:${user.id}`)),
+            mutes.get(carMuteMapKey(user.id, car.id))?.until,
+          );
         }
       }
+    }
+
+    for (const doc of carless) {
+      if (!doc.user) continue;
+      summary.docsConsidered++;
+      const daysLeft = daysUntil(doc.expiry_date as Date, today);
+      if (daysLeft < -SNOOZE_END_MAX_DAYS_EXPIRED) continue;
+      await remind(doc.user, doc, this.dedupType(doc), daysLeft, null, '');
     }
 
     await this.retryFailedEmails(
@@ -298,7 +338,7 @@ export class DocumentRemindersService {
   private async handleReminder(
     summary: RunSummary,
     user: UserWithSettings,
-    car: CarWithRecipients,
+    carId: number | null,
     carLabel: string,
     docType: string,
     expiresAt: Date,
@@ -306,22 +346,33 @@ export class DocumentRemindersService {
     /** The chosen offset this counts as; above `daysLeft` when a missed one is made up. */
     offset: number,
     docId: number,
+    /** The user's name of an OTHER document; null for the other types. */
+    title: string | null,
   ): Promise<void> {
-    const existing = await this.prisma.documentReminderSent.findUnique({
-      where: {
-        user_id_car_id_doc_type_expiry_date_days_before: {
-          user_id: user.id,
-          car_id: car.id,
-          doc_type: docType,
-          expiry_date: expiresAt,
-          days_before: offset,
-        },
-      },
-    });
+    const key = {
+      user_id: user.id,
+      doc_type: docType,
+      expiry_date: expiresAt,
+      days_before: offset,
+    };
+    // A compound unique lookup cannot take a null car.
+    const existing =
+      carId == null
+        ? await this.prisma.documentReminderSent.findFirst({
+            where: { ...key, car_id: null },
+          })
+        : await this.prisma.documentReminderSent.findUnique({
+            where: {
+              user_id_car_id_doc_type_expiry_date_days_before: {
+                ...key,
+                car_id: carId,
+              },
+            },
+          });
     const candidate: ReminderCandidate = {
       userId: user.id,
       email: user.email,
-      carId: car.id,
+      carId,
       carLabel,
       docType,
       expiresAt,
@@ -334,7 +385,7 @@ export class DocumentRemindersService {
 
     if (summary.dryRun) {
       this.logger.log(
-        `[dry-run] would notify user ${user.id} <${user.email}>: ${docType} of car ${car.id} "${carLabel}" ` +
+        `[dry-run] would notify user ${user.id} <${user.email}>: ${docType} of ${carId == null ? `document ${docId}` : `car ${carId} "${carLabel}"`} ` +
           `expires ${expiresAt.toISOString().slice(0, 10)} (daysLeft=${daysLeft}, lang=${reminderLang(user)})`,
       );
       return;
@@ -345,11 +396,11 @@ export class DocumentRemindersService {
       user.id,
       'DOCUMENT_EXPIRING',
       {
-        carId: car.id,
-        carLabel,
+        ...(carId == null ? {} : { carId, carLabel }),
         docType: normalizeDocKind(docType.split(':')[0]),
         docTypeRaw: docType,
         docId,
+        ...(title ? { title } : {}),
         expiresAt,
         daysLeft,
         lang,
@@ -364,7 +415,7 @@ export class DocumentRemindersService {
       row = await this.prisma.documentReminderSent.create({
         data: {
           user_id: user.id,
-          car_id: car.id,
+          car_id: carId,
           doc_type: docType,
           expiry_date: expiresAt,
           days_before: offset,
@@ -387,6 +438,7 @@ export class DocumentRemindersService {
       docType,
       expiresAt,
       daysLeft,
+      title,
     );
   }
 
@@ -398,6 +450,7 @@ export class DocumentRemindersService {
     docType: string,
     expiresAt: Date,
     daysLeft: number,
+    title: string | null,
   ): Promise<void> {
     const ok = await this.mailService.sendDocumentExpiring(
       user.email,
@@ -405,6 +458,7 @@ export class DocumentRemindersService {
       {
         carLabel,
         docType: docType.split(':')[0],
+        ...(title ? { title } : {}),
         expiresAt,
         daysLeft,
         appUrl: this.configService.get<string>(
@@ -431,7 +485,7 @@ export class DocumentRemindersService {
   private async handleSnoozeEnd(
     summary: RunSummary,
     user: UserWithSettings,
-    car: CarWithRecipients,
+    carId: number | null,
     carLabel: string,
     doc: Document,
     docType: string,
@@ -442,7 +496,7 @@ export class DocumentRemindersService {
     summary.candidates.push({
       userId: user.id,
       email: user.email,
-      carId: car.id,
+      carId,
       carLabel,
       docType,
       expiresAt,
@@ -451,7 +505,7 @@ export class DocumentRemindersService {
     });
     if (summary.dryRun) {
       this.logger.log(
-        `[dry-run] would send snooze-end reminder to user ${user.id} <${user.email}>: ${docType} of car ${car.id} (daysLeft=${daysLeft})`,
+        `[dry-run] would send snooze-end reminder to user ${user.id} <${user.email}>: ${docType} of ${carId == null ? `document ${doc.id}` : `car ${carId}`} (daysLeft=${daysLeft})`,
       );
       return;
     }
@@ -460,11 +514,11 @@ export class DocumentRemindersService {
       user.id,
       'DOCUMENT_EXPIRING',
       {
-        carId: car.id,
-        carLabel,
+        ...(carId == null ? {} : { carId, carLabel }),
         docType: normalizeDocKind(docType.split(':')[0]),
         docTypeRaw: docType,
         docId: doc.id,
+        ...(doc.title ? { title: doc.title } : {}),
         expiresAt,
         daysLeft,
         snoozeEnd: true,
@@ -481,6 +535,7 @@ export class DocumentRemindersService {
     const ok = await this.mailService.sendDocumentExpiring(user.email, lang, {
       carLabel,
       docType: docType.split(':')[0],
+      ...(doc.title ? { title: doc.title } : {}),
       expiresAt,
       daysLeft,
       appUrl: this.configService.get<string>(
@@ -511,31 +566,57 @@ export class DocumentRemindersService {
     // Latest expiry per car+type among active docs: a row for an older expiry is superseded, no retry.
     const activeDocs = await this.prisma.document.findMany({
       where: {
-        car_id: { in: [...new Set(rows.map((r) => r.car_id))] },
+        OR: [
+          {
+            car_id: {
+              in: [
+                ...new Set(
+                  rows.flatMap((r) => (r.car_id == null ? [] : [r.car_id])),
+                ),
+              ],
+            },
+          },
+          {
+            car_id: null,
+            user_id: {
+              in: rows.flatMap((r) => (r.car_id == null ? [r.user_id] : [])),
+            },
+          },
+        ],
         is_active: true,
         expiry_date: { not: null },
       },
     });
     const latestExpiry = new Map<string, number>();
+    const titles = new Map<string, string | null>();
     for (const doc of activeDocs) {
+      titles.set(`${doc.car_id}:${this.dedupType(doc)}`, doc.title);
       const key = `${doc.car_id}:${this.dedupType(doc)}`;
       const t = startOfDay(doc.expiry_date as Date).getTime();
       if (t > (latestExpiry.get(key) ?? -Infinity)) latestExpiry.set(key, t);
     }
     for (const row of rows) {
-      if (isCarMuted(mutes?.get(carMuteMapKey(row.user_id, row.car_id)), now))
+      if (
+        row.car_id != null &&
+        isCarMuted(mutes?.get(carMuteMapKey(row.user_id, row.car_id)), now)
+      )
         continue;
       if (
         (latestExpiry.get(`${row.car_id}:${row.doc_type}`) ?? -Infinity) >
         startOfDay(row.expiry_date).getTime()
       )
         continue;
+      // An OTHER document that is gone or switched off has no name left to write about.
+      const titleKey = `${row.car_id}:${row.doc_type}`;
+      if (row.doc_type.startsWith('OTHER:') && !titles.has(titleKey)) continue;
       // Counted again: the offset is not the number of days left on a later retry or for a made-up reminder.
       const daysLeft = daysUntil(row.expiry_date, startOfDay(now));
-      const carLabel = reminderCarLabel(
-        row.car,
-        nicknames.get(`${row.car_id}:${row.user_id}`),
-      );
+      const carLabel = row.car
+        ? reminderCarLabel(
+            row.car,
+            nicknames.get(`${row.car_id}:${row.user_id}`),
+          )
+        : '';
       summary.candidates.push({
         userId: row.user_id,
         email: row.user.email,
@@ -548,7 +629,7 @@ export class DocumentRemindersService {
       });
       if (summary.dryRun) {
         this.logger.log(
-          `[dry-run] would retry email for reminder row ${row.id} (user ${row.user_id}, car ${row.car_id})`,
+          `[dry-run] would retry email for reminder row ${row.id} (user ${row.user_id}, ${row.car_id == null ? row.doc_type : `car ${row.car_id}`})`,
         );
         continue;
       }
@@ -561,6 +642,7 @@ export class DocumentRemindersService {
           row.doc_type,
           row.expiry_date,
           daysLeft,
+          titles.get(titleKey) ?? null,
         );
       } catch (error) {
         summary.failures++;
@@ -588,8 +670,12 @@ export class DocumentRemindersService {
     );
   }
 
-  /** 'RCA', 'ITP', 'ROV' (home vignette), 'ROV:DE' (foreign vignette), 'CASCO', ... */
+  /**
+   * 'RCA', 'ITP', 'ROV' (home vignette), 'ROV:DE' (foreign vignette), 'CASCO', ...
+   * OTHER documents are unrelated to each other, so each is its own group: 'OTHER:<id>'.
+   */
   private dedupType(doc: Document): string {
+    if (doc.document_type === 'OTHER') return `OTHER:${doc.id}`;
     const type = doc.document_type === 'ROVINIETA' ? 'ROV' : doc.document_type;
     return type === 'ROV' && doc.country && doc.country !== 'RO'
       ? `ROV:${doc.country}`
