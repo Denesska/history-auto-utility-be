@@ -87,6 +87,7 @@ export class TripStoryService {
           'Add a few more expenses or moments before generating the story',
       });
     }
+    await this.assertMayWriteStory(tripId, userId);
     const photoIds = [...new Set(dto.photo_ids ?? [])];
     const photos = this.pickPhotos(ctx, photoIds);
 
@@ -185,6 +186,7 @@ export class TripStoryService {
     dto: SaveTripStoryDto,
   ): Promise<SaveTripStoryResultDto> {
     const ctx = await this.trips.getTripStoryContext(tripId, userId);
+    await this.assertMayWriteStory(tripId, userId);
     const trip = await this.prisma.trip.findUniqueOrThrow({
       where: { id: tripId },
       select: { car_id: true },
@@ -365,6 +367,23 @@ export class TripStoryService {
         `Could not download a trip photo: ${(err as Error)?.message}`,
       );
       return null;
+    }
+  }
+
+  /** One story per trip: nobody may silently replace the link to an entry written by someone else. */
+  private async assertMayWriteStory(
+    tripId: number,
+    userId: number,
+  ): Promise<void> {
+    const trip = await this.prisma.trip.findUniqueOrThrow({
+      where: { id: tripId },
+      select: { journal_entry: { select: { user_id: true } } },
+    });
+    if (trip.journal_entry && trip.journal_entry.user_id !== userId) {
+      throw new BadRequestException({
+        code: 'TRIP_STORY_ALREADY_WRITTEN',
+        message: 'Someone else already wrote the story of this trip',
+      });
     }
   }
 

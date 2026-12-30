@@ -26,6 +26,8 @@ model User {
   cars                          Car[]
   trips                         Trip[]
   trip_accesses                 TripUserAccess[]          @relation("TripAccessUser")
+  hidden_trips           TripHidden[]      @relation("TripHiddenUser")
+  hidden_journal_entries BlogEntryHidden[] @relation("BlogEntryHiddenUser")
   trip_invites_sent             TripUserAccess[]          @relation("TripAccessInvitedBy")
   trip_expenses                 TripExpense[]
   trip_moments                  TripMoment[]
@@ -750,6 +752,7 @@ model BlogEntry {
   tags             BlogTag[]
   images           BlogImage[]
   trips            Trip[]
+  hidden_by        BlogEntryHidden[]
 
   @@index([user_id])
   @@index([car_id])
@@ -1336,9 +1339,36 @@ model Trip {
   expenses         TripExpense[]
   moments          TripMoment[]
   shared_users     TripUserAccess[]
+  hidden_by        TripHidden[]
 
   @@index([car_id])
   @@index([journal_entry_id])
+}
+
+/// "Remove for me": the trip leaves this user's lists; nothing changes for the others.
+model TripHidden {
+  trip_id    Int
+  trip       Trip     @relation(fields: [trip_id], references: [id], onDelete: Cascade)
+  user_id    Int
+  user       User     @relation("TripHiddenUser", fields: [user_id], references: [id], onDelete: Cascade)
+  created_at DateTime @default(now())
+
+  @@id([trip_id, user_id])
+  @@index([user_id])
+  @@map("trip_hidden")
+}
+
+/// A shared trip story a reader removed from their own Journal.
+model BlogEntryHidden {
+  blog_entry_id Int
+  blog_entry    BlogEntry @relation(fields: [blog_entry_id], references: [id], onDelete: Cascade)
+  user_id       Int
+  user          User      @relation("BlogEntryHiddenUser", fields: [user_id], references: [id], onDelete: Cascade)
+  created_at    DateTime  @default(now())
+
+  @@id([blog_entry_id, user_id])
+  @@index([user_id])
+  @@map("blog_entry_hidden")
 }
 
 /// A trip shared with another app user (no roles: full read/write on the trip, not on the car). Pending = accepted_at null.

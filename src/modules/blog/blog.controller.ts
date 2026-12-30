@@ -216,6 +216,43 @@ export class BlogController {
     return this.blogService.deleteEntry(Number(id), req.user.id);
   }
 
+  // Actions of a reader on someone else's trip story; trips are personal only.
+
+  @Post(':id/hide')
+  @Scope('personal')
+  @ApiOperation({ summary: 'Remove a shared entry from my Journal list' })
+  hideEntry(
+    @Param('id') id: string,
+    @Req() req: RequestWithUser,
+  ): Promise<void> {
+    return this.blogService.hideEntry(Number(id), req.user.id);
+  }
+
+  @Delete(':id/hide')
+  @Scope('personal')
+  @ApiOperation({
+    summary: 'Add a removed shared entry back to my Journal list',
+  })
+  unhideEntry(
+    @Param('id') id: string,
+    @Req() req: RequestWithUser,
+  ): Promise<void> {
+    return this.blogService.unhideEntry(Number(id), req.user.id);
+  }
+
+  @Post(':id/copy')
+  @Scope('personal')
+  @ApiOperation({
+    summary: 'My own draft copy of a shared entry, photos included',
+  })
+  @ApiResponse({ status: 201, type: BlogEntryDto })
+  copyEntry(
+    @Param('id') id: string,
+    @Req() req: RequestWithUser,
+  ): Promise<BlogEntryDto> {
+    return this.blogService.copyEntry(Number(id), req.user.id);
+  }
+
   @Patch(':id/pin')
   @ApiOperation({ summary: 'Toggle pin on a blog entry' })
   @ApiResponse({ status: 200, type: BlogEntryDto })

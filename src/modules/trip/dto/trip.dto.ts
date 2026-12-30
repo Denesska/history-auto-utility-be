@@ -107,6 +107,11 @@ export class TripExpenseDto {
     description: 'UUID sent by the app on create.',
   })
   client_id: string | null;
+  @ApiProperty({
+    description:
+      'Caller may delete it: its author or the trip manager, subject to the car-access lock.',
+  })
+  can_delete: boolean;
 }
 
 export class TripMomentDto {
@@ -149,6 +154,9 @@ export class TripMomentDto {
     description: 'UUID sent by the app on create.',
   })
   client_id: string | null;
+  @ApiProperty({ description: 'Caller is the author.' }) can_edit: boolean;
+  @ApiProperty({ description: 'Caller is the author or the trip manager.' })
+  can_delete: boolean;
 }
 
 export class TripPhotoDto {
@@ -202,6 +210,11 @@ export class TripListItemDto {
   @ApiProperty() created_at: Date;
   @ApiProperty() updated_at: Date;
   @ApiProperty({ type: TripSummaryDto }) summary: TripSummaryDto;
+  @ApiProperty({
+    description:
+      'Caller may delete the trip for everyone; otherwise they can only remove it for themselves.',
+  })
+  can_delete: boolean;
 }
 
 export class TripOverviewItemDto extends TripListItemDto {
@@ -244,6 +257,18 @@ export class TripDetailDto extends TripListItemDto {
       'Caller has access to the car; false = no vignette document, FUEL expenses stay plain (no Istoric record).',
   })
   car_access: boolean;
+  @ApiProperty({
+    enum: ['open', 'unpublished'],
+    nullable: true,
+    description:
+      "Linked Journal entry: whether the caller can open it; unpublished = someone else's draft. null = none.",
+  })
+  journal_entry_state: 'open' | 'unpublished' | null;
+  @ApiProperty({
+    description:
+      'false = the linked entry was written by someone else, so the caller may not replace it.',
+  })
+  journal_entry_is_author: boolean;
 }
 
 export class TripHighlightDto {

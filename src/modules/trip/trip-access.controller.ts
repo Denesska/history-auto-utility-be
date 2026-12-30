@@ -114,6 +114,39 @@ export class TripAccessController {
     return this.access.leave(id, req.user.id);
   }
 
+  @Post(':id/hide')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Remove the trip for me only: leaves a share and/or hides a trip reached through the car',
+  })
+  @ApiParam({ name: 'id', type: Number })
+  @ApiResponse({
+    status: 200,
+    schema: {
+      properties: {
+        hidden: { type: 'boolean' },
+        left_share: { type: 'boolean' },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'TRIP_HIDE_OWN - the caller can delete the trip.',
+  })
+  hide(@Req() req: RequestWithUser, @Param('id', ParseIntPipe) id: number) {
+    return this.access.hide(id, req.user.id);
+  }
+
+  @Delete(':id/hide')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Show a hidden trip again (undo)' })
+  @ApiParam({ name: 'id', type: Number })
+  @ApiResponse({ status: 204 })
+  unhide(@Req() req: RequestWithUser, @Param('id', ParseIntPipe) id: number) {
+    return this.access.unhide(id, req.user.id);
+  }
+
   @Delete(':id/access/:userId')
   @HttpCode(204)
   @ApiOperation({

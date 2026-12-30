@@ -49,16 +49,25 @@ import {
 } from './dto/trip.dto';
 import { SharedTripDto } from './dto/trip-access.dto';
 
-export type TripWithSummary = Trip & { summary: TripSummaryDto };
+export type TripWithSummary = Trip & {
+  summary: TripSummaryDto;
+  can_delete: boolean;
+};
+type TripExpenseResult = TripExpenseView & { can_delete: boolean };
+type TripMomentResult = TripMoment & { can_edit: boolean; can_delete: boolean };
 export type TripDetail = TripWithSummary & {
-  expenses: TripExpenseView[];
-  moments: TripMoment[];
+  expenses: TripExpenseResult[];
+  moments: TripMomentResult[];
   /** How the caller reaches the trip: through the car, or only because the trip was shared with them. */
   access: 'car' | 'shared';
   /** The caller may manage who the trip is shared with (trip creator or car owner). */
   can_share: boolean;
   /** The caller has access to the trip's car (false = shared-trip-only: no Istoric refuel, no vignette document). */
   car_access: boolean;
+  /** Linked Journal entry: `open` = the caller can read it, `unpublished` = someone else's draft. */
+  journal_entry_state: 'open' | 'unpublished' | null;
+  /** false = someone else wrote the linked entry. */
+  journal_entry_is_author: boolean;
 };
 
 /** Everything the Jurnal story generator needs about a trip (no plate/VIN, no user ids). */
@@ -136,14 +145,18 @@ export class TripService {
   async listByCar(carId: number, userId: number): Promise<TripWithSummary[]> {
     await this.carAccess.assertHasAccess(carId, userId);
     const trips = await this.prisma.trip.findMany({
-      where: { car_id: carId },
+      where: { car_id: carId, hidden_by: { none: { user_id: userId } } },
       orderBy: [{ start_date: 'desc' }, { id: 'desc' }],
       include: { expenses: true, _count: { select: { moments: true } } },
     });
-    return trips.map(({ expenses, _count, ...trip }) => ({
-      ...trip,
-      summary: summarize(expenses, _count.moments),
-    }));
+    const canDelete = this.access.deletableCheck(userId);
+    return Promise.all(
+      trips.map(async ({ expenses, _count, ...trip }) => ({
+        ...trip,
+        summary: summarize(expenses, _count.moments),
+        can_delete: await canDelete(trip),
+      })),
+    );
   }
 
   /**
@@ -154,6 +167,7 @@ export class TripService {
     const carIds = await this.carAccess.getAccessibleCarIds(userId);
     const trips = await this.prisma.trip.findMany({
       where: {
+        hidden_by: { none: { user_id: userId } },
         OR: [
           {
             car_id: { in: carIds },
@@ -183,13 +197,17 @@ export class TripService {
       },
     });
     const accessible = new Set(carIds);
-    return trips.map(({ expenses, _count, car, ...trip }) => ({
-      ...trip,
-      summary: summarize(expenses, _count.moments),
-      car_label:
-        car.user_nicknames[0]?.nickname || `${car.make} ${car.model}`.trim(),
-      car_access: accessible.has(trip.car_id),
-    }));
+    const canDelete = this.access.deletableCheck(userId);
+    return Promise.all(
+      trips.map(async ({ expenses, _count, car, ...trip }) => ({
+        ...trip,
+        summary: summarize(expenses, _count.moments),
+        car_label:
+          car.user_nicknames[0]?.nickname || `${car.make} ${car.model}`.trim(),
+        car_access: accessible.has(trip.car_id),
+        can_delete: await canDelete(trip),
+      })),
+    );
   }
 
   async createTrip(
@@ -212,7 +230,7 @@ export class TripService {
         notes: dto.notes ?? null,
       },
     });
-    return { ...trip, summary: summarize([], 0) };
+    return { ...trip, summary: summarize([], 0), can_delete: true };
   }
 
   async getTrip(id: number, userId: number): Promise<TripDetail> {
@@ -226,21 +244,44 @@ export class TripService {
       orderBy: [{ happened_at: 'desc' }, { id: 'desc' }],
     });
     const carAccess = await this.access.hasCarAccess(trip.car_id, userId);
+    // A deleted entry clears journal_entry_id (onDelete: SetNull), so no row only ever means "none".
+    const story = trip.journal_entry_id
+      ? await this.prisma.blogEntry.findUnique({
+          where: { id: trip.journal_entry_id },
+          select: { user_id: true, status: true },
+        })
+      : null;
+    const ownStory = !story || story.user_id === userId;
     return {
       ...trip,
+      journal_entry_state: !story
+        ? null
+        : ownStory || story.status === 'PUBLISHED'
+          ? 'open'
+          : 'unpublished',
+      journal_entry_is_author: ownStory,
       summary: summarize(expenses, moments.length),
-      expenses: await this.vignettes.attach(expenses),
-      moments,
+      expenses: await this.withExpenseRights(
+        await this.vignettes.attach(expenses),
+        trip,
+        userId,
+        carAccess,
+      ),
+      moments: await this.withMomentRights(moments, trip, userId),
       access: carAccess ? 'car' : 'shared',
       can_share: await this.access.isTripAdmin(trip, userId),
       car_access: carAccess,
+      can_delete: await this.access.deletableCheck(userId)(trip),
     };
   }
 
   /** Trips shared with the user (accepted and pending), shaped like the list items plus pending / creator / car label. */
   async getSharedTrips(userId: number): Promise<SharedTripDto[]> {
     const rows = await this.prisma.tripUserAccess.findMany({
-      where: { user_id: userId },
+      where: {
+        user_id: userId,
+        trip: { hidden_by: { none: { user_id: userId } } },
+      },
       orderBy: { created_at: 'desc' },
       include: {
         trip: {
@@ -261,21 +302,26 @@ export class TripService {
         },
       },
     });
-    return rows
-      .map(
-        ({ trip: { expenses, _count, car, user, ...trip }, accepted_at }) => ({
+    const canDelete = this.access.deletableCheck(userId);
+    const trips = await Promise.all(
+      rows.map(
+        async ({
+          trip: { expenses, _count, car, user, ...trip },
+          accepted_at,
+        }) => ({
           ...trip,
           summary: summarize(expenses, _count.moments),
           pending: !accepted_at,
           accepted_at,
           car_label: `${car.make} ${car.model}`.trim(),
           creator: user,
+          can_delete: !!accepted_at && (await canDelete(trip)),
         }),
-      )
-      .sort(
-        (a, b) =>
-          b.start_date.getTime() - a.start_date.getTime() || b.id - a.id,
-      );
+      ),
+    );
+    return trips.sort(
+      (a, b) => b.start_date.getTime() - a.start_date.getTime() || b.id - a.id,
+    );
   }
 
   async updateTrip(
@@ -332,7 +378,11 @@ export class TripService {
     const momentCount = await this.prisma.tripMoment.count({
       where: { trip_id: id },
     });
-    return { ...trip, summary: summarize(expenses, momentCount) };
+    return {
+      ...trip,
+      summary: summarize(expenses, momentCount),
+      can_delete: await this.access.deletableCheck(userId)(trip),
+    };
   }
 
   async deleteTrip(id: number, userId: number): Promise<Trip> {
@@ -342,6 +392,12 @@ export class TripService {
       throw new ForbiddenException({
         code: 'TRIP_NO_CAR_ACCESS',
         message: 'Only users with access to the car can delete the trip',
+      });
+    }
+    if (!(await this.access.deletableCheck(userId)(existing))) {
+      throw new ForbiddenException({
+        code: 'TRIP_DELETE_NOT_CREATOR',
+        message: 'Only the trip creator can delete the trip for everyone',
       });
     }
     const expenseIds = (
@@ -537,7 +593,7 @@ export class TripService {
     tripId: number,
     dto: CreateTripExpenseDto,
     userId: number,
-  ): Promise<TripExpenseView & { merged_with?: MergedWith }> {
+  ): Promise<TripExpenseResult & { merged_with?: MergedWith }> {
     const trip = await this.findTripOrNotFound(tripId, userId);
     const spentAt = new Date(dto.spent_at);
     const currency = normalizeCurrency(dto.currency);
@@ -552,7 +608,7 @@ export class TripService {
       this.vignettes.validate(dto.vignette);
     }
     // A repeated send returns what the first one made, before duplicate detection sees it.
-    return this.createOnce(
+    const view = await this.createOnce(
       dto.client_id,
       () => this.findSentExpense(dto.client_id!, tripId, userId),
       () =>
@@ -565,6 +621,7 @@ export class TripService {
           userId,
         ),
     );
+    return (await this.withExpenseRights([view], trip, userId, carAccess))[0];
   }
 
   private async createOrMergeExpense(
@@ -825,7 +882,7 @@ export class TripService {
     expenseId: number,
     dto: UpdateTripExpenseDto,
     userId: number,
-  ): Promise<TripExpenseView> {
+  ): Promise<TripExpenseResult> {
     rejectNull(dto, [
       'category',
       'spent_at',
@@ -977,7 +1034,14 @@ export class TripService {
     if (recordToDelete != null)
       await this.maintenance.deleteMaintenanceRecord(recordToDelete, userId);
     if (dto.spent_at) await this.extendTripDates(trip, spentAt);
-    return (await this.vignettes.attach([updated]))[0];
+    return (
+      await this.withExpenseRights(
+        await this.vignettes.attach([updated]),
+        trip,
+        userId,
+        carAccess,
+      )
+    )[0];
   }
 
   async deleteExpense(expenseId: number, userId: number): Promise<TripExpense> {
@@ -991,6 +1055,15 @@ export class TripService {
       !(await this.access.hasCarAccess(trip.car_id, userId))
     ) {
       throw noCarAccess();
+    }
+    if (
+      existing.user_id !== userId &&
+      !(await this.isTripManager(trip, userId))
+    ) {
+      throw new ForbiddenException({
+        code: 'TRIP_EXPENSE_DELETE_FORBIDDEN',
+        message: 'Only the author or the trip manager can delete this expense',
+      });
     }
     if (existing.maintenance_record_id != null) {
       // Deleting the Istoric refuel removes this expense (FK cascade) and its receipt photos.
@@ -1014,11 +1087,11 @@ export class TripService {
     tripId: number,
     dto: CreateTripMomentDto,
     userId: number,
-  ): Promise<TripMoment> {
+  ): Promise<TripMomentResult> {
     const trip = await this.findTripOrNotFound(tripId, userId);
     const text = dto.text?.trim() ?? '';
     const rating = dto.rating ?? null;
-    return this.createOnce(
+    const moment = await this.createOnce(
       dto.client_id,
       () => this.findSentMoment(dto.client_id!, tripId, userId),
       async () => {
@@ -1047,15 +1120,22 @@ export class TripService {
         return created;
       },
     );
+    return (await this.withMomentRights([moment], trip, userId))[0];
   }
 
   async updateMoment(
     momentId: number,
     dto: UpdateTripMomentDto,
     userId: number,
-  ): Promise<TripMoment> {
+  ): Promise<TripMomentResult> {
     rejectNull(dto, ['happened_at', 'happened_time_known']);
     const { moment, trip } = await this.findMomentOrNotFound(momentId, userId);
+    if (moment.user_id !== userId) {
+      throw new ForbiddenException({
+        code: 'TRIP_MOMENT_EDIT_FORBIDDEN',
+        message: 'Only its author can edit this memory',
+      });
+    }
     const text =
       dto.text !== undefined ? (dto.text?.trim() ?? '') : moment.text;
     if (dto.expense_id != null)
@@ -1081,16 +1161,70 @@ export class TripService {
       },
     });
     if (dto.happened_at) await this.extendTripDates(trip, updated.happened_at);
-    return updated;
+    return (await this.withMomentRights([updated], trip, userId))[0];
   }
 
   async deleteMoment(momentId: number, userId: number): Promise<TripMoment> {
-    await this.findMomentOrNotFound(momentId, userId);
+    const { moment: existing, trip } = await this.findMomentOrNotFound(
+      momentId,
+      userId,
+    );
+    if (
+      existing.user_id !== userId &&
+      !(await this.isTripManager(trip, userId))
+    ) {
+      throw new ForbiddenException({
+        code: 'TRIP_MOMENT_DELETE_FORBIDDEN',
+        message: 'Only the author or the trip manager can delete this memory',
+      });
+    }
     const moment = await this.prisma.tripMoment.delete({
       where: { id: momentId },
     });
     await this.attachments.removeFor(['trip_moment'], [momentId]);
     return moment;
+  }
+
+  // ------------------------------------------------------------------ rights on entries
+
+  /** Whoever may delete the trip for everyone also manages other people's entries in it. */
+  private isTripManager(trip: Trip, userId: number): Promise<boolean> {
+    return this.access.deletableCheck(userId)(trip);
+  }
+
+  /** Everyone on the trip adds and edits expenses; deleting is for the author or the manager, car-access lock on top. */
+  private async withExpenseRights<T extends TripExpense>(
+    expenses: T[],
+    trip: Trip,
+    userId: number,
+    carAccess: boolean,
+  ): Promise<(T & { can_delete: boolean })[]> {
+    const manager =
+      expenses.some((e) => e.user_id !== userId) &&
+      (await this.isTripManager(trip, userId));
+    return expenses.map((e) => ({
+      ...e,
+      can_delete:
+        (manager || e.user_id === userId) &&
+        (carAccess ||
+          (e.maintenance_record_id == null && e.document_id == null)),
+    }));
+  }
+
+  /** A memory is edited by its author only; deleted by the author or the manager. */
+  private async withMomentRights(
+    moments: TripMoment[],
+    trip: Trip,
+    userId: number,
+  ): Promise<TripMomentResult[]> {
+    const manager =
+      moments.some((m) => m.user_id !== userId) &&
+      (await this.isTripManager(trip, userId));
+    return moments.map((m) => ({
+      ...m,
+      can_edit: m.user_id === userId,
+      can_delete: manager || m.user_id === userId,
+    }));
   }
 
   // ------------------------------------------------------------------ repeated sends

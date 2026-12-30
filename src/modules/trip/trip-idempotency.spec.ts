@@ -85,7 +85,10 @@ function build() {
       rows.map((r) => ({ ...r, vignette: null })),
     ),
   };
-  const access = { hasCarAccess: jest.fn().mockResolvedValue(true) };
+  const access = {
+    hasCarAccess: jest.fn().mockResolvedValue(true),
+    deletableCheck: () => async () => false,
+  };
   const duplicates = {
     findForTrip: jest.fn().mockResolvedValue(null),
     expenseFillPatch: jest.fn().mockReturnValue({}),
@@ -200,7 +203,7 @@ describe('TripService repeated sends (client_id)', () => {
       USER,
     );
 
-    expect(second).toBe(first);
+    expect(second).toStrictEqual(first);
     expect(moments.create).toHaveBeenCalledTimes(1);
   });
 
@@ -277,7 +280,7 @@ describe('TripService repeated sends (client_id)', () => {
 
     await expect(
       service.addMoment(1, momentDto({ client_id: KEY }), USER),
-    ).resolves.toBe(winner);
+    ).resolves.toMatchObject(winner);
   });
 
   it('without client_id creates every time', async () => {
