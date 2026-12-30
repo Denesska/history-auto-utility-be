@@ -1,7 +1,25 @@
 import { Scope } from '../../common/context/scope.decorator';
 import { Feature } from '../../common/features/feature.decorator';
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Req, UseGuards } from '@nestjs/common';
-import { ApiCookieAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiCookieAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { CarMaintenanceProfilesService } from './car-maintenance-profiles.service';
 import { MaintenanceProfileDto } from './dto/maintenance-profile.dto';
 import { CreateMaintenanceProfileDto } from './dto/create-maintenance-profile.dto';
@@ -19,7 +37,9 @@ export class CarMaintenanceProfilesController {
   constructor(private readonly service: CarMaintenanceProfilesService) {}
 
   @Get()
-  @ApiOperation({ summary: "Get this user's named custom maintenance profiles for a car" })
+  @ApiOperation({
+    summary: "Get this user's named custom maintenance profiles for a car",
+  })
   @ApiResponse({ status: 200, type: [MaintenanceProfileDto] })
   async getProfiles(
     @Param('carId', ParseIntPipe) carId: number,
@@ -29,7 +49,9 @@ export class CarMaintenanceProfilesController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Create a new named custom maintenance profile for a car' })
+  @ApiOperation({
+    summary: 'Create a new named custom maintenance profile for a car',
+  })
   @ApiResponse({ status: 201, type: MaintenanceProfileDto })
   async createProfile(
     @Param('carId', ParseIntPipe) carId: number,
@@ -53,7 +75,9 @@ export class CarMaintenanceProfilesController {
 
   @Delete(':profileId')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete a custom maintenance profile and its overrides' })
+  @ApiOperation({
+    summary: 'Delete a custom maintenance profile and its overrides',
+  })
   @ApiResponse({ status: 204 })
   async deleteProfile(
     @Param('carId', ParseIntPipe) carId: number,

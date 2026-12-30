@@ -10,6 +10,8 @@ export class ChangePasswordDto {
   @ApiProperty()
   @IsString()
   @MinLength(8)
-  @Matches(/^(?=.*[A-Za-z])(?=.*\d).+$/, { message: 'Password must contain at least one letter and one digit' })
+  @Matches(/^(?=.*[A-Za-z])(?=.*\d).+$/, {
+    message: 'Password must contain at least one letter and one digit',
+  })
   newPassword: string;
 }

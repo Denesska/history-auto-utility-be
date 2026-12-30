@@ -1,5 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class BatteryCapacityLookupRequestDto {
@@ -48,9 +56,15 @@ export class BatteryCapacityLookupResultDto {
   @ApiProperty({ type: [BatteryCapacityOptionDto] })
   options: BatteryCapacityOptionDto[];
 
-  @ApiProperty({ description: 'True only when exactly one option plausibly matches make/model/year(/variant)' })
+  @ApiProperty({
+    description:
+      'True only when exactly one option plausibly matches make/model/year(/variant)',
+  })
   confident: boolean;
 
-  @ApiProperty({ type: [String], description: 'Source URLs from the search grounding, max 5' })
+  @ApiProperty({
+    type: [String],
+    description: 'Source URLs from the search grounding, max 5',
+  })
   sources: string[];
 }

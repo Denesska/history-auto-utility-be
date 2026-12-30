@@ -1,11 +1,24 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { OrganizationRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { AttachmentCleanupService } from '../storage/attachment-cleanup.service';
-import { isLocalUpload, LocalUploadService } from '../storage/local-upload.service';
+import {
+  isLocalUpload,
+  LocalUploadService,
+} from '../storage/local-upload.service';
 import { FieldEncryptionService } from '../../common/crypto/field-encryption.service';
-import { applyAccountTripCleanup, planAccountTripCleanup } from './account-trip-cleanup';
+import {
+  applyAccountTripCleanup,
+  planAccountTripCleanup,
+} from './account-trip-cleanup';
 
 /** Masks everything but the last 6 characters, for push tokens in the export file. */
 function maskToken(token: string): string {
@@ -44,7 +57,6 @@ export class AccountService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException();
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { password_hash, refresh_token, ...profile } = user as any;
 
     const [
@@ -91,45 +103,87 @@ export class AccountService {
       // Per-user overlays apply to any car the user can see (personal or a
       // fleet car they drive/were shared), not only personal ones.
       this.prisma.carUserNickname.findMany({ where: { user_id: userId } }),
-      this.prisma.carMaintenanceSetting.findMany({ where: { user_id: userId } }),
+      this.prisma.carMaintenanceSetting.findMany({
+        where: { user_id: userId },
+      }),
       this.prisma.maintenanceProfile.findMany({ where: { user_id: userId } }),
       this.prisma.carUserAccess.findMany({
         where: { user_id: userId },
-        include: { car: { select: { id: true, make: true, model: true, license_plate: true } } },
+        include: {
+          car: {
+            select: { id: true, make: true, model: true, license_plate: true },
+          },
+        },
       }),
       this.prisma.carUserAccess.findMany({
         where: { invited_by_user_id: userId },
-        include: { car: { select: { id: true, make: true, model: true, license_plate: true } } },
+        include: {
+          car: {
+            select: { id: true, make: true, model: true, license_plate: true },
+          },
+        },
       }),
       this.prisma.organizationMembership.findMany({
         where: { user_id: userId },
-        select: { role: true, accepted_at: true, created_at: true, organization: { select: { name: true } } },
+        select: {
+          role: true,
+          accepted_at: true,
+          created_at: true,
+          organization: { select: { name: true } },
+        },
       }),
       this.prisma.carDriverAssignment.findMany({
         where: { driver_user_id: userId },
-        include: { car: { select: { id: true, make: true, model: true, license_plate: true } } },
+        include: {
+          car: {
+            select: { id: true, make: true, model: true, license_plate: true },
+          },
+        },
       }),
-      this.prisma.blogEntry.findMany({ where: { user_id: userId }, include: { tags: true, images: true } }),
+      this.prisma.blogEntry.findMany({
+        where: { user_id: userId },
+        include: { tags: true, images: true },
+      }),
       this.prisma.blogSeries.findMany({ where: { user_id: userId } }),
       // Personal suppliers only — an org's supplier directory belongs to the organization.
-      this.prisma.supplier.findMany({ where: { user_id: userId, organization_id: null } }),
+      this.prisma.supplier.findMany({
+        where: { user_id: userId, organization_id: null },
+      }),
       this.prisma.uploadedFile.findMany({ where: { user_id: userId } }),
-      this.prisma.saleContract.findMany({ where: { user_id: userId }, include: { parties: true } }),
+      this.prisma.saleContract.findMany({
+        where: { user_id: userId },
+        include: { parties: true },
+      }),
       this.prisma.userIdentity.findUnique({ where: { user_id: userId } }),
       this.prisma.notification.findMany({ where: { user_id: userId } }),
       this.prisma.pushToken.findMany({ where: { user_id: userId } }),
-      this.prisma.businessAccessRequest.findMany({ where: { user_id: userId } }),
+      this.prisma.businessAccessRequest.findMany({
+        where: { user_id: userId },
+      }),
       this.prisma.userActivityDay.findMany({ where: { user_id: userId } }),
       this.prisma.featureInterest.findMany({ where: { user_id: userId } }),
       this.prisma.userLegalConsent.findMany({ where: { user_id: userId } }),
       // Trips: the ones this user created, plus every expense / memory they added (in any trip, theirs or
       // shared), with places and GPS coordinates. Other participants' entries are theirs, not exported here.
-      this.prisma.trip.findMany({ where: { user_id: userId }, orderBy: { start_date: 'asc' } }),
-      this.prisma.tripExpense.findMany({ where: { user_id: userId }, orderBy: { spent_at: 'asc' } }),
-      this.prisma.tripMoment.findMany({ where: { user_id: userId }, orderBy: { happened_at: 'asc' } }),
+      this.prisma.trip.findMany({
+        where: { user_id: userId },
+        orderBy: { start_date: 'asc' },
+      }),
+      this.prisma.tripExpense.findMany({
+        where: { user_id: userId },
+        orderBy: { spent_at: 'asc' },
+      }),
+      this.prisma.tripMoment.findMany({
+        where: { user_id: userId },
+        orderBy: { happened_at: 'asc' },
+      }),
       this.prisma.tripUserAccess.findMany({
         where: { user_id: userId },
-        include: { trip: { select: { id: true, name: true, start_date: true, end_date: true } } },
+        include: {
+          trip: {
+            select: { id: true, name: true, start_date: true, end_date: true },
+          },
+        },
       }),
     ]);
 
@@ -139,7 +193,9 @@ export class AccountService {
     if (identityRow) {
       identity = this.encryption.isConfigured()
         ? this.encryption.decryptObject(identityRow.data_encrypted)
-        : { note: 'A saved identity exists but could not be decrypted (field encryption is not configured on this server).' };
+        : {
+            note: 'A saved identity exists but could not be decrypted (field encryption is not configured on this server).',
+          };
     }
 
     return {
@@ -155,7 +211,10 @@ export class AccountService {
       carNicknames,
       carMaintenanceSettings,
       maintenanceProfiles,
-      sharedCarAccess: { asGrantee: sharedAsGrantee, asInviter: sharedAsInviter },
+      sharedCarAccess: {
+        asGrantee: sharedAsGrantee,
+        asInviter: sharedAsInviter,
+      },
       organizationMemberships,
       driverAssignments,
       blogEntries,
@@ -175,7 +234,10 @@ export class AccountService {
       })),
       identity,
       notifications,
-      pushTokens: pushTokens.map((t: any) => ({ ...t, token: maskToken(t.token) })),
+      pushTokens: pushTokens.map((t: any) => ({
+        ...t,
+        token: maskToken(t.token),
+      })),
       businessAccessRequests,
       activityDays,
       featureInterests,
@@ -198,7 +260,10 @@ export class AccountService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException();
 
-    if (!confirmation || confirmation.trim().toLowerCase() !== user.email.trim().toLowerCase()) {
+    if (
+      !confirmation ||
+      confirmation.trim().toLowerCase() !== user.email.trim().toLowerCase()
+    ) {
       throw new BadRequestException({
         code: 'ACCOUNT_DELETE_CONFIRMATION_MISMATCH',
         message: 'Confirmation text must match your account email exactly.',
@@ -208,7 +273,8 @@ export class AccountService {
     if (user.is_company_managed) {
       throw new ForbiddenException({
         code: 'ACCOUNT_COMPANY_MANAGED',
-        message: 'This account is managed by an organization — ask its admin to remove it.',
+        message:
+          'This account is managed by an organization — ask its admin to remove it.',
       });
     }
 
@@ -224,116 +290,159 @@ export class AccountService {
       throw new ConflictException({
         code: 'ACCOUNT_OWNS_ORGANIZATION',
         organizations: ownedMemberships.map((m) => m.organization),
-        message: 'Delete or transfer ownership of your organization(s) before deleting your account.',
+        message:
+          'Delete or transfer ownership of your organization(s) before deleting your account.',
       });
     }
 
     // Collect R2 keys BEFORE the transaction — once these rows are gone, the
     // keys they pointed to are gone with them.
-    const [personalCars, uploadedFiles, blogEntries, saleContracts] = await Promise.all([
-      this.prisma.car.findMany({
-        where: { user_id: userId, organization_id: null },
-        select: {
-          id: true,
-          photos: { select: { url: true } },
-          documents: { select: { id: true, file_url: true } },
-          maintenanceRecords: { select: { id: true } },
-        },
-      }),
-      this.prisma.uploadedFile.findMany({ where: { user_id: userId }, select: { file_key: true } }),
-      this.prisma.blogEntry.findMany({
-        where: { user_id: userId },
-        select: { cover_image_url: true, content: true, content_json: true, images: { select: { url: true } } },
-      }),
-      this.prisma.saleContract.findMany({ where: { user_id: userId }, select: { pdf_key: true } }),
-    ]);
+    const [personalCars, uploadedFiles, blogEntries, saleContracts] =
+      await Promise.all([
+        this.prisma.car.findMany({
+          where: { user_id: userId, organization_id: null },
+          select: {
+            id: true,
+            photos: { select: { url: true } },
+            documents: { select: { id: true, file_url: true } },
+            maintenanceRecords: { select: { id: true } },
+          },
+        }),
+        this.prisma.uploadedFile.findMany({
+          where: { user_id: userId },
+          select: { file_key: true },
+        }),
+        this.prisma.blogEntry.findMany({
+          where: { user_id: userId },
+          select: {
+            cover_image_url: true,
+            content: true,
+            content_json: true,
+            images: { select: { url: true } },
+          },
+        }),
+        this.prisma.saleContract.findMany({
+          where: { user_id: userId },
+          select: { pdf_key: true },
+        }),
+      ]);
 
     const storageKeys = new Set<string>();
     for (const car of personalCars) {
       for (const photo of car.photos) if (photo.url) storageKeys.add(photo.url);
-      for (const doc of car.documents) if (doc.file_url) storageKeys.add(doc.file_url);
+      for (const doc of car.documents)
+        if (doc.file_url) storageKeys.add(doc.file_url);
     }
-    for (const file of uploadedFiles) if (file.file_key) storageKeys.add(file.file_key);
+    for (const file of uploadedFiles)
+      if (file.file_key) storageKeys.add(file.file_key);
     for (const entry of blogEntries) {
       if (entry.cover_image_url) storageKeys.add(entry.cover_image_url);
-      for (const image of entry.images) if (image.url) storageKeys.add(image.url);
+      for (const image of entry.images)
+        if (image.url) storageKeys.add(image.url);
     }
-    for (const contract of saleContracts) if (contract.pdf_key) storageKeys.add(contract.pdf_key);
+    for (const contract of saleContracts)
+      if (contract.pdf_key) storageKeys.add(contract.pdf_key);
 
     // Trips: what cascades with the personal cars, and what the user added anywhere else (see account-trip-cleanup.ts).
-    const tripPlan = await planAccountTripCleanup(this.prisma, userId, personalCars.map((car) => car.id));
-
-    const [carsDeleted, suppliersDeleted, filesDeleted, contractsDeleted, blogDeleted] = await this.prisma.$transaction(
-      async (tx) => {
-        // Per-user overlay data on car records — deleted regardless of which car
-        // (personal, or a fleet car they drive/were shared) it's attached to:
-        // it's the user's own view-layer preference, never the organization's data.
-        await tx.carMaintenanceSetting.deleteMany({ where: { user_id: userId } });
-        await tx.maintenanceProfile.deleteMany({ where: { user_id: userId } });
-        await tx.carUserNickname.deleteMany({ where: { user_id: userId } });
-        await tx.carDeadlineOrder.deleteMany({ where: { user_id: userId } });
-        // "Shared with me" access grants — personal-only feature (ACCOUNT-CONTEXT.md).
-        await tx.carUserAccess.deleteMany({ where: { user_id: userId } });
-        // Access rows this user created on OTHER people's cars (invited_by_user_id)
-        // are intentionally left alone below — that column isn't nullable.
-
-        // The user's expenses / memories in other people's trips, the trips they created on other people's
-        // cars and their own trip-share rows. Before the cars go, so trips on them are classified correctly.
-        await applyAccountTripCleanup(tx, userId, tripPlan);
-
-        // Personal cars (organization_id null) and everything that cascades from
-        // them in the schema: documents, maintenance records (+parts), photos,
-        // notes, wishes, and any remaining access/deadline/nickname/settings rows
-        // scoped to these specific cars (incl. other users' own overlays on them).
-        const cars = await tx.car.deleteMany({ where: { user_id: userId, organization_id: null } });
-
-        const suppliersResult = await tx.supplier.deleteMany({ where: { user_id: userId, organization_id: null } });
-        const filesResult = await tx.uploadedFile.deleteMany({ where: { user_id: userId } });
-        const contractsResult = await tx.saleContract.deleteMany({ where: { user_id: userId } }); // parties cascade
-        const blogResult = await tx.blogEntry.deleteMany({ where: { user_id: userId } }); // tags/images cascade
-        await tx.blogSeries.deleteMany({ where: { user_id: userId } });
-
-        await tx.userIdentity.deleteMany({ where: { user_id: userId } });
-        await tx.userSettings.deleteMany({ where: { user_id: userId } });
-        await tx.notification.deleteMany({ where: { user_id: userId } });
-        await tx.pushToken.deleteMany({ where: { user_id: userId } });
-        await tx.documentReminderSent.deleteMany({ where: { user_id: userId } });
-        await tx.featureInterest.deleteMany({ where: { user_id: userId } });
-        await tx.userActivityDay.deleteMany({ where: { user_id: userId } });
-        // The privacy policy promises proof of acceptance (incl. IP / user agent)
-        // only "for as long as the account exists".
-        await tx.userLegalConsent.deleteMany({ where: { user_id: userId } });
-        await tx.businessAccessRequest.deleteMany({ where: { user_id: userId } });
-        // Every remaining membership here is guaranteed non-owner: an accepted
-        // OWNER/SUPER_ADMIN membership in a still-existing org was rejected (409) above.
-        await tx.organizationMembership.deleteMany({ where: { user_id: userId } });
-
-        // Organization-owned records referencing this user (driver assignments,
-        // fleet cars/documents they created, OrganizationMembership.invited_by_user_id,
-        // BusinessAccessRequest.decided_by_user_id, UserLegalConsent's audit trail, ...)
-        // are NOT touched — they belong to the organization/to compliance history and
-        // keep referencing the anonymized row below.
-        await tx.user.update({
-          where: { id: userId },
-          data: {
-            email: `deleted-${userId}@deleted.invalid`,
-            // google_id/first_name/last_name/picture are required (non-nullable)
-            // in the current schema, so they can't literally be set to null —
-            // sentinel/empty values are used instead. Reported to the orchestrator.
-            google_id: `deleted-${userId}-${Date.now()}`,
-            first_name: '',
-            last_name: '',
-            picture: '',
-            refresh_token: null,
-            password_hash: null,
-            username: null,
-            disabled_at: new Date(),
-          },
-        });
-
-        return [cars.count, suppliersResult.count, filesResult.count, contractsResult.count, blogResult.count];
-      },
+    const tripPlan = await planAccountTripCleanup(
+      this.prisma,
+      userId,
+      personalCars.map((car) => car.id),
     );
+
+    const [
+      carsDeleted,
+      suppliersDeleted,
+      filesDeleted,
+      contractsDeleted,
+      blogDeleted,
+    ] = await this.prisma.$transaction(async (tx) => {
+      // Per-user overlay data on car records — deleted regardless of which car
+      // (personal, or a fleet car they drive/were shared) it's attached to:
+      // it's the user's own view-layer preference, never the organization's data.
+      await tx.carMaintenanceSetting.deleteMany({ where: { user_id: userId } });
+      await tx.maintenanceProfile.deleteMany({ where: { user_id: userId } });
+      await tx.carUserNickname.deleteMany({ where: { user_id: userId } });
+      await tx.carDeadlineOrder.deleteMany({ where: { user_id: userId } });
+      // "Shared with me" access grants — personal-only feature (ACCOUNT-CONTEXT.md).
+      await tx.carUserAccess.deleteMany({ where: { user_id: userId } });
+      // Access rows this user created on OTHER people's cars (invited_by_user_id)
+      // are intentionally left alone below — that column isn't nullable.
+
+      // The user's expenses / memories in other people's trips, the trips they created on other people's
+      // cars and their own trip-share rows. Before the cars go, so trips on them are classified correctly.
+      await applyAccountTripCleanup(tx, userId, tripPlan);
+
+      // Personal cars (organization_id null) and everything that cascades from
+      // them in the schema: documents, maintenance records (+parts), photos,
+      // notes, wishes, and any remaining access/deadline/nickname/settings rows
+      // scoped to these specific cars (incl. other users' own overlays on them).
+      const cars = await tx.car.deleteMany({
+        where: { user_id: userId, organization_id: null },
+      });
+
+      const suppliersResult = await tx.supplier.deleteMany({
+        where: { user_id: userId, organization_id: null },
+      });
+      const filesResult = await tx.uploadedFile.deleteMany({
+        where: { user_id: userId },
+      });
+      const contractsResult = await tx.saleContract.deleteMany({
+        where: { user_id: userId },
+      }); // parties cascade
+      const blogResult = await tx.blogEntry.deleteMany({
+        where: { user_id: userId },
+      }); // tags/images cascade
+      await tx.blogSeries.deleteMany({ where: { user_id: userId } });
+
+      await tx.userIdentity.deleteMany({ where: { user_id: userId } });
+      await tx.userSettings.deleteMany({ where: { user_id: userId } });
+      await tx.notification.deleteMany({ where: { user_id: userId } });
+      await tx.pushToken.deleteMany({ where: { user_id: userId } });
+      await tx.documentReminderSent.deleteMany({ where: { user_id: userId } });
+      await tx.featureInterest.deleteMany({ where: { user_id: userId } });
+      await tx.userActivityDay.deleteMany({ where: { user_id: userId } });
+      // The privacy policy promises proof of acceptance (incl. IP / user agent)
+      // only "for as long as the account exists".
+      await tx.userLegalConsent.deleteMany({ where: { user_id: userId } });
+      await tx.businessAccessRequest.deleteMany({ where: { user_id: userId } });
+      // Every remaining membership here is guaranteed non-owner: an accepted
+      // OWNER/SUPER_ADMIN membership in a still-existing org was rejected (409) above.
+      await tx.organizationMembership.deleteMany({
+        where: { user_id: userId },
+      });
+
+      // Organization-owned records referencing this user (driver assignments,
+      // fleet cars/documents they created, OrganizationMembership.invited_by_user_id,
+      // BusinessAccessRequest.decided_by_user_id, UserLegalConsent's audit trail, ...)
+      // are NOT touched — they belong to the organization/to compliance history and
+      // keep referencing the anonymized row below.
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          email: `deleted-${userId}@deleted.invalid`,
+          // google_id/first_name/last_name/picture are required (non-nullable)
+          // in the current schema, so they can't literally be set to null —
+          // sentinel/empty values are used instead. Reported to the orchestrator.
+          google_id: `deleted-${userId}-${Date.now()}`,
+          first_name: '',
+          last_name: '',
+          picture: '',
+          refresh_token: null,
+          password_hash: null,
+          username: null,
+          disabled_at: new Date(),
+        },
+      });
+
+      return [
+        cars.count,
+        suppliersResult.count,
+        filesResult.count,
+        contractsResult.count,
+        blogResult.count,
+      ];
+    });
 
     this.logger.log(
       `Account ${userId} deleted: ${carsDeleted} car(s), ${suppliersDeleted} supplier(s), ${filesDeleted} file row(s), ` +
@@ -347,11 +456,23 @@ export class AccountService {
     ]);
 
     // Files other users (shared-car access) attached to the records that were just deleted.
-    await this.attachments.removeFor(['car'], personalCars.map((car) => car.id));
+    await this.attachments.removeFor(
+      ['car'],
+      personalCars.map((car) => car.id),
+    );
     // Trip photos / receipts: of every expense and memory that is gone, whoever uploaded them.
-    await this.attachments.removeFor(['trip_expense'], [...tripPlan.cascadedExpenseIds, ...tripPlan.foreignExpenseIds]);
-    await this.attachments.removeFor(['trip_moment'], [...tripPlan.cascadedMomentIds, ...tripPlan.foreignMomentIds]);
-    await this.attachments.removeFor(['document'], personalCars.flatMap((car) => car.documents.map((d) => d.id)));
+    await this.attachments.removeFor(
+      ['trip_expense'],
+      [...tripPlan.cascadedExpenseIds, ...tripPlan.foreignExpenseIds],
+    );
+    await this.attachments.removeFor(
+      ['trip_moment'],
+      [...tripPlan.cascadedMomentIds, ...tripPlan.foreignMomentIds],
+    );
+    await this.attachments.removeFor(
+      ['document'],
+      personalCars.flatMap((car) => car.documents.map((d) => d.id)),
+    );
     await this.attachments.removeFor(
       ['maintenance', 'maintenance_invoice'],
       personalCars.flatMap((car) => car.maintenanceRecords.map((r) => r.id)),
@@ -361,13 +482,17 @@ export class AccountService {
     // the deletion already committed; a storage hiccup here must not undo it or
     // be reported back to the user as a failure.
     await Promise.all(
-      Array.from(storageKeys).filter((key) => !isLocalUpload(key)).map(async (key) => {
-        try {
-          await this.storage.deleteObject(key);
-        } catch (err) {
-          this.logger.error(`Account ${userId} deletion: failed to delete a storage object: ${(err as Error).message}`);
-        }
-      }),
+      Array.from(storageKeys)
+        .filter((key) => !isLocalUpload(key))
+        .map(async (key) => {
+          try {
+            await this.storage.deleteObject(key);
+          } catch (err) {
+            this.logger.error(
+              `Account ${userId} deletion: failed to delete a storage object: ${(err as Error).message}`,
+            );
+          }
+        }),
     );
   }
 }

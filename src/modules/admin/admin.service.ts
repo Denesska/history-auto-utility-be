@@ -40,7 +40,8 @@ const ORG_WITH_COUNTS_SELECT = {
 } as const;
 
 /** Prisma stores `timestamp without time zone` in UTC — convert to local wall time for bucketing. */
-const local = (col: string) => Prisma.raw(`(${col} AT TIME ZONE 'UTC' AT TIME ZONE '${ACTIVITY_TIMEZONE}')`);
+const local = (col: string) =>
+  Prisma.raw(`(${col} AT TIME ZONE 'UTC' AT TIME ZONE '${ACTIVITY_TIMEZONE}')`);
 
 interface FeatureDef {
   key: string;
@@ -54,15 +55,40 @@ interface FeatureDef {
 // they're attributed to the car's owner.
 const FEATURES: FeatureDef[] = [
   { key: 'cars', from: '"Car" t', user: 't.user_id' },
-  { key: 'documents', from: '"Document" t JOIN "Car" k ON k.id = t.car_id', user: 'k.user_id' },
-  { key: 'maintenance', from: '"MaintenanceRecord" t JOIN "Car" k ON k.id = t.car_id', user: 'k.user_id' },
-  { key: 'notes', from: '"CarNote" t JOIN "Car" k ON k.id = t.car_id', user: 'k.user_id' },
-  { key: 'wishes', from: '"CarWish" t JOIN "Car" k ON k.id = t.car_id', user: 'k.user_id' },
+  {
+    key: 'documents',
+    from: '"Document" t JOIN "Car" k ON k.id = t.car_id',
+    user: 'k.user_id',
+  },
+  {
+    key: 'maintenance',
+    from: '"MaintenanceRecord" t JOIN "Car" k ON k.id = t.car_id',
+    user: 'k.user_id',
+  },
+  {
+    key: 'notes',
+    from: '"CarNote" t JOIN "Car" k ON k.id = t.car_id',
+    user: 'k.user_id',
+  },
+  {
+    key: 'wishes',
+    from: '"CarWish" t JOIN "Car" k ON k.id = t.car_id',
+    user: 'k.user_id',
+  },
   { key: 'carShares', from: '"CarUserAccess" t', user: 't.invited_by_user_id' },
   { key: 'saleContracts', from: 'sale_contracts t', user: 't.user_id' },
   { key: 'blog', from: '"BlogEntry" t', user: 't.user_id' },
-  { key: 'maintenanceProfiles', from: '"MaintenanceProfile" t', user: 't.user_id' },
-  { key: 'uploads', from: 'uploaded_files t', user: 't.user_id', where: `t.status = 'UPLOADED'` },
+  {
+    key: 'maintenanceProfiles',
+    from: '"MaintenanceProfile" t',
+    user: 't.user_id',
+  },
+  {
+    key: 'uploads',
+    from: 'uploaded_files t',
+    user: 't.user_id',
+    where: `t.status = 'UPLOADED'`,
+  },
   { key: 'navDestinations', from: 'nav_destinations t', user: null },
   { key: 'cockpitProfiles', from: 'cockpit_profiles t', user: null },
 ];
@@ -84,7 +110,10 @@ function mondayOf(day: string): string {
 }
 
 function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+  return Math.round(
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
+      86_400_000,
+  );
 }
 
 @Injectable()
@@ -95,7 +124,10 @@ export class AdminService {
   ) {}
 
   async isAdmin(userId: number): Promise<{ isAdmin: boolean }> {
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { is_admin: true } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { is_admin: true },
+    });
     return { isAdmin: !!user?.is_admin };
   }
 
@@ -173,7 +205,9 @@ export class AdminService {
     const prevStart = range === 0 ? null : addDays(today, -(2 * range - 1));
 
     const inRange = (col: string): Prisma.Sql =>
-      start === null ? Prisma.sql`TRUE` : Prisma.sql`${local(col)} >= ${start}::date`;
+      start === null
+        ? Prisma.sql`TRUE`
+        : Prisma.sql`${local(col)} >= ${start}::date`;
 
     const [firstSignup] = await this.prisma.$queryRaw<{ day: string | null }[]>`
       SELECT to_char(MIN(${local('created_at')}), 'YYYY-MM-DD') AS day FROM "User"`;
@@ -182,29 +216,41 @@ export class AdminService {
 
     const seriesStart = start ?? firstSignup?.day ?? today;
     const span = daysBetween(seriesStart, today);
-    const bucket: AdminBucket = span <= 45 ? 'day' : span <= 400 ? 'week' : 'month';
+    const bucket: AdminBucket =
+      span <= 45 ? 'day' : span <= 400 ? 'week' : 'month';
 
-    const [kpis, series, funnel, features, retention, platforms, appVersions, pushUsers, storage, reminders, fleet] =
-      await Promise.all([
-        this._kpis(today, start, prevStart, inRange),
-        this._series(bucket, seriesStart, today),
-        this._funnel(inRange),
-        this._features(inRange),
-        this._retention(today, tracking?.day ?? null),
-        this._latestPerUser('platform', today),
-        this._latestPerUser('app_version', today),
-        this.prisma.$queryRaw<AdminLabelCount[]>`
+    const [
+      kpis,
+      series,
+      funnel,
+      features,
+      retention,
+      platforms,
+      appVersions,
+      pushUsers,
+      storage,
+      reminders,
+      fleet,
+    ] = await Promise.all([
+      this._kpis(today, start, prevStart, inRange),
+      this._series(bucket, seriesStart, today),
+      this._funnel(inRange),
+      this._features(inRange),
+      this._retention(today, tracking?.day ?? null),
+      this._latestPerUser('platform', today),
+      this._latestPerUser('app_version', today),
+      this.prisma.$queryRaw<AdminLabelCount[]>`
           SELECT platform::text AS label, COUNT(DISTINCT user_id)::int AS count
           FROM "PushToken" GROUP BY 1 ORDER BY 2 DESC`,
-        this.prisma.$queryRaw<AdminStorageRow[]>`
+      this.prisma.$queryRaw<AdminStorageRow[]>`
           SELECT context_type AS context, COUNT(*)::int AS files, COALESCE(SUM(size), 0)::float8 AS bytes
           FROM uploaded_files WHERE status = 'UPLOADED' AND deleted_at IS NULL
           GROUP BY 1 ORDER BY 3 DESC`,
-        this.prisma.$queryRaw<{ inRange: number; total: number }[]>`
+      this.prisma.$queryRaw<{ inRange: number; total: number }[]>`
           SELECT COUNT(*) FILTER (WHERE ${inRange('sent_at')})::int AS "inRange", COUNT(*)::int AS total
           FROM "DocumentReminderSent"`,
-        this._fleet(),
-      ]);
+      this._fleet(),
+    ]);
 
     return {
       generatedAt: new Date().toISOString(),
@@ -254,11 +300,18 @@ export class AdminService {
     return row;
   }
 
-  private async _series(bucket: AdminBucket, from: string, to: string): Promise<AdminSeriesPoint[]> {
+  private async _series(
+    bucket: AdminBucket,
+    from: string,
+    to: string,
+  ): Promise<AdminSeriesPoint[]> {
     const b = Prisma.raw(`'${bucket}'`);
-    const inBucket = (col: string) => Prisma.sql`date_trunc(${b}, ${local(col)}) = s.bucket`;
+    const inBucket = (col: string) =>
+      Prisma.sql`date_trunc(${b}, ${local(col)}) = s.bucket`;
 
-    const rows = await this.prisma.$queryRaw<Omit<AdminSeriesPoint, 'cumulativeUsers'>[]>`
+    const rows = await this.prisma.$queryRaw<
+      Omit<AdminSeriesPoint, 'cumulativeUsers'>[]
+    >`
       WITH s AS (
         SELECT generate_series(
           date_trunc(${b}, ${from}::timestamp),
@@ -281,15 +334,19 @@ export class AdminService {
       WHERE date_trunc(${b}, ${local('created_at')}) < date_trunc(${b}, ${from}::timestamp)`;
 
     let running = base?.n ?? 0;
-    return rows.map(r => {
+    return rows.map((r) => {
       running += r.signups;
       return { ...r, cumulativeUsers: running };
     });
   }
 
   /** Funnel over the users who signed up in the selected period. */
-  private async _funnel(inRange: (col: string) => Prisma.Sql): Promise<AdminFunnelStep[]> {
-    const [row] = await this.prisma.$queryRaw<Record<AdminFunnelStep['key'], number>[]>`
+  private async _funnel(
+    inRange: (col: string) => Prisma.Sql,
+  ): Promise<AdminFunnelStep[]> {
+    const [row] = await this.prisma.$queryRaw<
+      Record<AdminFunnelStep['key'], number>[]
+    >`
       WITH c AS (
         SELECT u.id,
           (SELECT COUNT(*) FROM "Car" k WHERE k.user_id = u.id) AS cars,
@@ -305,16 +362,28 @@ export class AdminService {
         COUNT(*) FILTER (WHERE records >= ${ENGAGED_RECORDS})::int AS engaged,
         COUNT(*) FILTER (WHERE shared)::int AS "sharedCar"
       FROM c`;
-    const order: AdminFunnelStep['key'][] = ['signedUp', 'addedCar', 'addedRecord', 'engaged', 'sharedCar'];
-    return order.map(key => ({ key, users: row[key] }));
+    const order: AdminFunnelStep['key'][] = [
+      'signedUp',
+      'addedCar',
+      'addedRecord',
+      'engaged',
+      'sharedCar',
+    ];
+    return order.map((key) => ({ key, users: row[key] }));
   }
 
-  private _features(inRange: (col: string) => Prisma.Sql): Promise<AdminFeatureUsage[]> {
+  private _features(
+    inRange: (col: string) => Prisma.Sql,
+  ): Promise<AdminFeatureUsage[]> {
     return Promise.all(
-      FEATURES.map(async f => {
-        const users = f.user ? Prisma.raw(`COUNT(DISTINCT ${f.user})::int`) : Prisma.raw('NULL::int');
+      FEATURES.map(async (f) => {
+        const users = f.user
+          ? Prisma.raw(`COUNT(DISTINCT ${f.user})::int`)
+          : Prisma.raw('NULL::int');
         const where = Prisma.raw(f.where ?? 'TRUE');
-        const [row] = await this.prisma.$queryRaw<Omit<AdminFeatureUsage, 'key'>[]>`
+        const [row] = await this.prisma.$queryRaw<
+          Omit<AdminFeatureUsage, 'key'>[]
+        >`
           SELECT COUNT(*)::int AS total,
                  COUNT(*) FILTER (WHERE ${inRange('t.created_at')})::int AS "inRange",
                  ${users} AS users
@@ -329,14 +398,19 @@ export class AdminService {
    * week. Weeks that ended before activity tracking started are reported as
    * null, not 0 — "no data" is not "nobody came back".
    */
-  private async _retention(today: string, trackingSince: string | null): Promise<AdminRetentionCohort[]> {
+  private async _retention(
+    today: string,
+    trackingSince: string | null,
+  ): Promise<AdminRetentionCohort[]> {
     const thisWeek = mondayOf(today);
     const firstCohort = addDays(thisWeek, -7 * (RETENTION_COHORTS - 1));
 
     const users = await this.prisma.$queryRaw<{ id: number; day: string }[]>`
       SELECT id, to_char(${local('created_at')}, 'YYYY-MM-DD') AS day
       FROM "User" WHERE ${local('created_at')} >= ${firstCohort}::date`;
-    const activity = await this.prisma.$queryRaw<{ user_id: number; day: string }[]>`
+    const activity = await this.prisma.$queryRaw<
+      { user_id: number; day: string }[]
+    >`
       SELECT user_id, to_char(date, 'YYYY-MM-DD') AS day
       FROM user_activity_days WHERE date >= ${firstCohort}::date`;
 
@@ -349,16 +423,23 @@ export class AdminService {
     const cohorts: AdminRetentionCohort[] = [];
     for (let i = 0; i < RETENTION_COHORTS; i++) {
       const week = addDays(firstCohort, 7 * i);
-      const members = users.filter(u => mondayOf(u.day) === week);
+      const members = users.filter((u) => mondayOf(u.day) === week);
       const weeks: (number | null)[] = [];
       for (let k = 0; k < RETENTION_WEEKS; k++) {
         const w = addDays(week, 7 * k);
         const weekEnd = addDays(w, 6);
-        if (w > thisWeek || members.length === 0 || trackingSince === null || weekEnd < trackingSince) {
+        if (
+          w > thisWeek ||
+          members.length === 0 ||
+          trackingSince === null ||
+          weekEnd < trackingSince
+        ) {
           weeks.push(null);
           continue;
         }
-        const active = members.filter(m => activeWeeks.get(m.id)?.has(w)).length;
+        const active = members.filter((m) =>
+          activeWeeks.get(m.id)?.has(w),
+        ).length;
         weeks.push(Math.round((active / members.length) * 100));
       }
       cohorts.push({ week, size: members.length, weeks });
@@ -367,7 +448,10 @@ export class AdminService {
   }
 
   /** Each user active in the last 30 days, counted once by their most recent known value of `column`. */
-  private _latestPerUser(column: 'platform' | 'app_version', today: string): Promise<AdminLabelCount[]> {
+  private _latestPerUser(
+    column: 'platform' | 'app_version',
+    today: string,
+  ): Promise<AdminLabelCount[]> {
     const col = Prisma.raw(column);
     return this.prisma.$queryRaw<AdminLabelCount[]>`
       SELECT COALESCE(v, 'unknown') AS label, COUNT(*)::int AS count

@@ -1,4 +1,9 @@
-import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import {
+  CallHandler,
+  ExecutionContext,
+  Injectable,
+  NestInterceptor,
+} from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { ActivityService, ClientPlatform } from './activity.service';
 
@@ -25,11 +30,16 @@ export class ActivityInterceptor implements NestInterceptor {
       const req = context.switchToHttp().getRequest();
       const userId: unknown = req.user?.id;
       // The admin page's own polling isn't product usage.
-      const isAdminRoute = typeof req.url === 'string' && req.url.startsWith('/api/admin');
+      const isAdminRoute =
+        typeof req.url === 'string' && req.url.startsWith('/api/admin');
       if (typeof userId === 'number' && !isAdminRoute) {
-        const rawPlatform = String(req.headers['x-client-platform'] ?? '').toLowerCase();
+        const rawPlatform = String(
+          req.headers['x-client-platform'] ?? '',
+        ).toLowerCase();
         const rawVersion = String(req.headers['x-client-version'] ?? '');
-        const platform = (PLATFORMS as string[]).includes(rawPlatform) ? (rawPlatform as ClientPlatform) : null;
+        const platform = (PLATFORMS as string[]).includes(rawPlatform)
+          ? (rawPlatform as ClientPlatform)
+          : null;
         const version = VERSION_RE.test(rawVersion) ? rawVersion : null;
         const rawBuild = String(req.headers['x-client-build'] ?? '');
         const build = BUILD_RE.test(rawBuild) ? Number(rawBuild) : null;

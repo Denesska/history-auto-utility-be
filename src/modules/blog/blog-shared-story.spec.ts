@@ -3,8 +3,14 @@ import { TripAccessService } from '../trip/trip-access.service';
 import { getRequestSessionContext } from '../../common/context/request-context';
 import { copyFile } from 'fs/promises';
 
-jest.mock('../../common/context/request-context', () => ({ getRequestSessionContext: jest.fn() }));
-jest.mock('fs/promises', () => ({ copyFile: jest.fn(), mkdir: jest.fn(), unlink: jest.fn() }));
+jest.mock('../../common/context/request-context', () => ({
+  getRequestSessionContext: jest.fn(),
+}));
+jest.mock('fs/promises', () => ({
+  copyFile: jest.fn(),
+  mkdir: jest.fn(),
+  unlink: jest.fn(),
+}));
 
 const OWNER = 1;
 const PARTICIPANT = 2;
@@ -22,8 +28,10 @@ function matches(row: any, where: any): boolean {
     if ('in' in cond) return cond.in.includes(value);
     if ('not' in cond) return value !== cond.not;
     if ('some' in cond) return value.some((v: any) => matches(v, cond.some));
-    if ('none' in cond) return !(value ?? []).some((v: any) => matches(v, cond.none));
-    if ('contains' in cond) return value.toLowerCase().includes(cond.contains.toLowerCase());
+    if ('none' in cond)
+      return !(value ?? []).some((v: any) => matches(v, cond.none));
+    if ('contains' in cond)
+      return value.toLowerCase().includes(cond.contains.toLowerCase());
     return matches(value, cond);
   });
 }
@@ -69,7 +77,8 @@ describe('Jurnal: trip story shared with the other travellers', () => {
   /** Car access per user; only the owner has it unless a test says otherwise. */
   let carIds: Record<number, number[]>;
 
-  const listed = async (userId: number, filters: any = {}) => (await service.getEntries(userId, filters)).map(e => e.id);
+  const listed = async (userId: number, filters: any = {}) =>
+    (await service.getEntries(userId, filters)).map((e) => e.id);
 
   beforeEach(() => {
     (getRequestSessionContext as jest.Mock).mockReturnValue(undefined);
@@ -82,22 +91,44 @@ describe('Jurnal: trip story shared with the other travellers', () => {
     writes = jest.fn();
     hide = jest.fn();
     unhide = jest.fn();
-    create = jest.fn(async () => ({ ...entry(99), user_id: PARTICIPANT, status: 'DRAFT' }));
+    create = jest.fn(async () => ({
+      ...entry(99),
+      user_id: PARTICIPANT,
+      status: 'DRAFT',
+    }));
     removeUnreferenced = jest.fn();
     const prisma = {
       blogEntry: {
-        findMany: async ({ where }: any) => rows.filter(r => matches(r, where)),
-        findFirst: async ({ where }: any) => rows.find(r => matches(r, where)) ?? null,
+        findMany: async ({ where }: any) =>
+          rows.filter((r) => matches(r, where)),
+        findFirst: async ({ where }: any) =>
+          rows.find((r) => matches(r, where)) ?? null,
         update: writes,
         delete: writes,
         create,
       },
       blogEntryHidden: { upsert: hide, deleteMany: unhide },
     } as any;
-    const carAccess = { getAccessibleCarIds: async (userId: number) => carIds[userId] ?? [] } as any;
+    const carAccess = {
+      getAccessibleCarIds: async (userId: number) => carIds[userId] ?? [],
+    } as any;
     const unused = {} as any;
-    const tripAccess = new TripAccessService(prisma, carAccess, unused, unused, unused);
-    service = new BlogService(prisma, unused, { removeUnreferenced } as any, unused, unused, tripAccess, carAccess);
+    const tripAccess = new TripAccessService(
+      prisma,
+      carAccess,
+      unused,
+      unused,
+      unused,
+    );
+    service = new BlogService(
+      prisma,
+      unused,
+      { removeUnreferenced } as any,
+      unused,
+      unused,
+      tripAccess,
+      carAccess,
+    );
   });
 
   it('lets an accepted participant list and read the published story, read-only fields only', async () => {
@@ -126,8 +157,12 @@ describe('Jurnal: trip story shared with the other travellers', () => {
   });
 
   it('hides drafts and unrelated entries of the same author', async () => {
-    await expect(service.getEntry(11, PARTICIPANT)).rejects.toThrow('not found');
-    await expect(service.getEntry(12, PARTICIPANT)).rejects.toThrow('not found');
+    await expect(service.getEntry(11, PARTICIPANT)).rejects.toThrow(
+      'not found',
+    );
+    await expect(service.getEntry(12, PARTICIPANT)).rejects.toThrow(
+      'not found',
+    );
   });
 
   it.each([
@@ -141,25 +176,40 @@ describe('Jurnal: trip story shared with the other travellers', () => {
   it('stops giving access once the share is revoked', async () => {
     rows[0].trips = [{ ...trip, shared_users: [] }];
     expect(await listed(PARTICIPANT)).toEqual([]);
-    await expect(service.getEntry(10, PARTICIPANT)).rejects.toThrow('not found');
+    await expect(service.getEntry(10, PARTICIPANT)).rejects.toThrow(
+      'not found',
+    );
   });
 
   it('gives nothing in a business context', async () => {
-    (getRequestSessionContext as jest.Mock).mockReturnValue({ type: 'business', orgId: 5 });
+    (getRequestSessionContext as jest.Mock).mockReturnValue({
+      type: 'business',
+      orgId: 5,
+    });
     expect(await listed(PARTICIPANT)).toEqual([]);
   });
 
   it('keeps update, delete and pin for the author only', async () => {
-    await expect(service.updateEntry(10, PARTICIPANT, { title: 'x' } as any)).rejects.toThrow('not found');
-    await expect(service.deleteEntry(10, PARTICIPANT)).rejects.toThrow('not found');
-    await expect(service.togglePin(10, PARTICIPANT)).rejects.toThrow('not found');
+    await expect(
+      service.updateEntry(10, PARTICIPANT, { title: 'x' } as any),
+    ).rejects.toThrow('not found');
+    await expect(service.deleteEntry(10, PARTICIPANT)).rejects.toThrow(
+      'not found',
+    );
+    await expect(service.togglePin(10, PARTICIPANT)).rejects.toThrow(
+      'not found',
+    );
     expect(writes).not.toHaveBeenCalled();
   });
 
   describe('removing from my Jurnal', () => {
-    it('hides the story from that reader\'s list only and can bring it back', async () => {
+    it("hides the story from that reader's list only and can bring it back", async () => {
       await service.hideEntry(10, PARTICIPANT);
-      expect(hide).toHaveBeenCalledWith(expect.objectContaining({ create: { blog_entry_id: 10, user_id: PARTICIPANT } }));
+      expect(hide).toHaveBeenCalledWith(
+        expect.objectContaining({
+          create: { blog_entry_id: 10, user_id: PARTICIPANT },
+        }),
+      );
       rows[0].hidden_by = [{ user_id: PARTICIPANT }];
 
       expect(await listed(PARTICIPANT)).toEqual([]);
@@ -167,7 +217,9 @@ describe('Jurnal: trip story shared with the other travellers', () => {
       expect(await listed(OWNER)).toContain(10);
 
       await service.unhideEntry(10, PARTICIPANT);
-      expect(unhide).toHaveBeenCalledWith({ where: { blog_entry_id: 10, user_id: PARTICIPANT } });
+      expect(unhide).toHaveBeenCalledWith({
+        where: { blog_entry_id: 10, user_id: PARTICIPANT },
+      });
     });
 
     it('leaves out the story of a trip the reader removed', async () => {
@@ -177,8 +229,12 @@ describe('Jurnal: trip story shared with the other travellers', () => {
     });
 
     it('is not offered to the author or to strangers', async () => {
-      await expect(service.hideEntry(10, OWNER)).rejects.toThrow('shared with you');
-      await expect(service.hideEntry(10, STRANGER)).rejects.toThrow('not found');
+      await expect(service.hideEntry(10, OWNER)).rejects.toThrow(
+        'shared with you',
+      );
+      await expect(service.hideEntry(10, STRANGER)).rejects.toThrow(
+        'not found',
+      );
       expect(hide).not.toHaveBeenCalled();
     });
   });
@@ -190,7 +246,12 @@ describe('Jurnal: trip story shared with the other travellers', () => {
         slug: 'trip',
         cover_image_url: '/uploads/blog/cover.jpg',
         content: 'See https://dev.example/uploads/blog/inline.jpg',
-        content_json: { type: 'doc', content: [{ type: 'image', attrs: { src: '/uploads/blog/inline.jpg' } }] },
+        content_json: {
+          type: 'doc',
+          content: [
+            { type: 'image', attrs: { src: '/uploads/blog/inline.jpg' } },
+          ],
+        },
         images: [{ id: 1, url: '/uploads/blog/cover.jpg', caption: 'Peak' }],
         category: 'VEHICLE',
         vehicle_category: 'TRIP',
@@ -201,7 +262,7 @@ describe('Jurnal: trip story shared with the other travellers', () => {
 
     const created = () => create.mock.calls[0][0].data;
 
-    it('makes the reader\'s own draft with its own files and no car they cannot open', async () => {
+    it("makes the reader's own draft with its own files and no car they cannot open", async () => {
       await service.copyEntry(10, PARTICIPANT);
 
       const data = created();
@@ -222,7 +283,9 @@ describe('Jurnal: trip story shared with the other travellers', () => {
       expect(copyFile).toHaveBeenCalledTimes(2);
       expect(data.cover_image_url).toMatch(/^\/uploads\/blog\/.+\.jpg$/);
       expect(data.cover_image_url).not.toBe('/uploads/blog/cover.jpg');
-      expect(data.images.create).toEqual([{ url: data.cover_image_url, caption: 'Peak' }]);
+      expect(data.images.create).toEqual([
+        { url: data.cover_image_url, caption: 'Peak' },
+      ]);
       expect(data.content).not.toContain('inline.jpg');
       expect(JSON.stringify(data.content_json)).not.toContain('inline.jpg');
       expect(writes).not.toHaveBeenCalled();
@@ -231,20 +294,32 @@ describe('Jurnal: trip story shared with the other travellers', () => {
     it('keeps the car for a reader who can open it', async () => {
       carIds[PARTICIPANT] = [CAR];
       await service.copyEntry(10, PARTICIPANT);
-      expect(created()).toMatchObject({ category: 'VEHICLE', car: { connect: { id: CAR } }, km: 1200 });
+      expect(created()).toMatchObject({
+        category: 'VEHICLE',
+        car: { connect: { id: CAR } },
+        km: 1200,
+      });
     });
 
     it('refuses a draft, a stranger and the author', async () => {
-      await expect(service.copyEntry(11, PARTICIPANT)).rejects.toThrow('not found');
-      await expect(service.copyEntry(10, STRANGER)).rejects.toThrow('not found');
-      await expect(service.copyEntry(10, OWNER)).rejects.toThrow('shared with you');
+      await expect(service.copyEntry(11, PARTICIPANT)).rejects.toThrow(
+        'not found',
+      );
+      await expect(service.copyEntry(10, STRANGER)).rejects.toThrow(
+        'not found',
+      );
+      await expect(service.copyEntry(10, OWNER)).rejects.toThrow(
+        'shared with you',
+      );
       expect(create).not.toHaveBeenCalled();
       expect(copyFile).not.toHaveBeenCalled();
     });
 
     it('removes the copied files when creating the entry fails', async () => {
       create.mockRejectedValue(new Error('db down'));
-      await expect(service.copyEntry(10, PARTICIPANT)).rejects.toThrow('db down');
+      await expect(service.copyEntry(10, PARTICIPANT)).rejects.toThrow(
+        'db down',
+      );
       const copies = (copyFile as jest.Mock).mock.calls.map(([, to]) => to);
       expect(removeUnreferenced.mock.calls[0][0]).toHaveLength(copies.length);
     });

@@ -22,15 +22,27 @@ export const ORG_ROLE_RANK: Record<OrganizationRole, number> = {
  * create other Directors.
  */
 export const INVITABLE_ROLES: Record<OrganizationRole, OrganizationRole[]> = {
-  OWNER: [OrganizationRole.SUPER_ADMIN, OrganizationRole.FLEET_ADMIN, OrganizationRole.FINANCE, OrganizationRole.DRIVER],
-  SUPER_ADMIN: [OrganizationRole.FLEET_ADMIN, OrganizationRole.FINANCE, OrganizationRole.DRIVER],
+  OWNER: [
+    OrganizationRole.SUPER_ADMIN,
+    OrganizationRole.FLEET_ADMIN,
+    OrganizationRole.FINANCE,
+    OrganizationRole.DRIVER,
+  ],
+  SUPER_ADMIN: [
+    OrganizationRole.FLEET_ADMIN,
+    OrganizationRole.FINANCE,
+    OrganizationRole.DRIVER,
+  ],
   FLEET_ADMIN: [OrganizationRole.DRIVER],
   FINANCE: [],
   MANAGER: [],
   DRIVER: [],
 };
 
-export function canAssignRole(actorRole: OrganizationRole, targetRole: OrganizationRole): boolean {
+export function canAssignRole(
+  actorRole: OrganizationRole,
+  targetRole: OrganizationRole,
+): boolean {
   return INVITABLE_ROLES[actorRole].includes(targetRole);
 }
 
@@ -50,7 +62,10 @@ export function canManageMember(
   if (actorRole === OrganizationRole.OWNER) return true;
   if (target.role === OrganizationRole.SUPER_ADMIN) return false;
   if (actorRole === OrganizationRole.SUPER_ADMIN) return true;
-  if (actorRole === OrganizationRole.FLEET_ADMIN && target.role === OrganizationRole.DRIVER) {
+  if (
+    actorRole === OrganizationRole.FLEET_ADMIN &&
+    target.role === OrganizationRole.DRIVER
+  ) {
     return target.invited_by_user_id === actorUserId;
   }
   return false;
@@ -65,16 +80,34 @@ export function canManageMember(
  * entirely on the frontend).
  */
 export function canSeeMember(
-  actor: { role: OrganizationRole; user_id: number; invited_by_user_id: number | null },
-  target: { role: OrganizationRole; user_id: number; invited_by_user_id: number | null },
+  actor: {
+    role: OrganizationRole;
+    user_id: number;
+    invited_by_user_id: number | null;
+  },
+  target: {
+    role: OrganizationRole;
+    user_id: number;
+    invited_by_user_id: number | null;
+  },
 ): boolean {
   if (target.user_id === actor.user_id) return true;
-  if (actor.role === OrganizationRole.OWNER || actor.role === OrganizationRole.SUPER_ADMIN) return true;
+  if (
+    actor.role === OrganizationRole.OWNER ||
+    actor.role === OrganizationRole.SUPER_ADMIN
+  )
+    return true;
   if (actor.role === OrganizationRole.FLEET_ADMIN) {
     if (target.user_id === actor.invited_by_user_id) return true;
-    return target.role === OrganizationRole.DRIVER && target.invited_by_user_id === actor.user_id;
+    return (
+      target.role === OrganizationRole.DRIVER &&
+      target.invited_by_user_id === actor.user_id
+    );
   }
-  if (actor.role === OrganizationRole.FINANCE || actor.role === OrganizationRole.MANAGER) {
+  if (
+    actor.role === OrganizationRole.FINANCE ||
+    actor.role === OrganizationRole.MANAGER
+  ) {
     return target.user_id === actor.invited_by_user_id;
   }
   return false;

@@ -61,18 +61,29 @@ export function classifyDuplicate(a: DupFacts, b: DupFacts): DupClassification {
   if (a.timeKnown && b.timeKnown) {
     const diff = Math.abs(a.at.getTime() - b.at.getTime());
     minutes = diff / 60000;
-    results.push(diff > TIME_CONFLICT_MS ? 'conflict' : diff <= TIME_SURE_MS ? 'match' : 'neutral');
+    results.push(
+      diff > TIME_CONFLICT_MS
+        ? 'conflict'
+        : diff <= TIME_SURE_MS
+          ? 'match'
+          : 'neutral',
+    );
   }
   if (results.includes('conflict')) return NONE;
-  const matches = results.filter(r => r === 'match').length;
-  return { verdict: matches > 0 ? 'sure' : 'unsure', score: amountDiff / AMOUNT_TOLERANCE + minutes / 60 - matches };
+  const matches = results.filter((r) => r === 'match').length;
+  return {
+    verdict: matches > 0 ? 'sure' : 'unsure',
+    score: amountDiff / AMOUNT_TOLERANCE + minutes / 60 - matches,
+  };
 }
 
 /** The closest candidate: the only SURE one; otherwise (several SURE, or only UNSURE) the closest one, as 'unsure'. */
-export function chooseCandidate<T extends DupClassification>(candidates: T[]): (T & { verdict: 'sure' | 'unsure' }) | null {
-  const live = candidates.filter(c => c.verdict !== 'none');
+export function chooseCandidate<T extends DupClassification>(
+  candidates: T[],
+): (T & { verdict: 'sure' | 'unsure' }) | null {
+  const live = candidates.filter((c) => c.verdict !== 'none');
   if (!live.length) return null;
-  const sure = live.filter(c => c.verdict === 'sure');
+  const sure = live.filter((c) => c.verdict === 'sure');
   if (sure.length === 1) return sure[0] as T & { verdict: 'sure' };
   const closest = [...live].sort((x, y) => x.score - y.score)[0];
   return { ...closest, verdict: 'unsure' };
@@ -80,7 +91,10 @@ export function chooseCandidate<T extends DupClassification>(candidates: T[]): (
 
 function quantity(x: number | null, y: number | null): FieldResult {
   if (x == null || y == null) return 'neutral';
-  return Math.abs(x - y) <= Math.max(QUANTITY_MIN_ABS, AMOUNT_TOLERANCE * Math.max(x, y)) ? 'match' : 'conflict';
+  return Math.abs(x - y) <=
+    Math.max(QUANTITY_MIN_ABS, AMOUNT_TOLERANCE * Math.max(x, y))
+    ? 'match'
+    : 'conflict';
 }
 
 function mileage(x: number | null, y: number | null): FieldResult {
@@ -91,7 +105,11 @@ function mileage(x: number | null, y: number | null): FieldResult {
 function location(a: DupFacts, b: DupFacts): FieldResult {
   if (a.lat != null && a.lng != null && b.lat != null && b.lng != null) {
     const km = haversineKm(a.lat, a.lng, b.lat, b.lng);
-    return km <= LOCATION_SURE_KM ? 'match' : km > LOCATION_CONFLICT_KM ? 'conflict' : 'neutral';
+    return km <= LOCATION_SURE_KM
+      ? 'match'
+      : km > LOCATION_CONFLICT_KM
+        ? 'conflict'
+        : 'neutral';
   }
   const x = normalizePlace(a.place);
   const y = normalizePlace(b.place);
@@ -100,12 +118,26 @@ function location(a: DupFacts, b: DupFacts): FieldResult {
 }
 
 function normalizePlace(s: string | null): string {
-  return (s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return (s ?? '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
-function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+function haversineKm(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+): number {
   const rad = (d: number) => (d * Math.PI) / 180;
-  const h = Math.sin(rad(lat2 - lat1) / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
+  const h =
+    Math.sin(rad(lat2 - lat1) / 2) ** 2 +
+    Math.cos(rad(lat1)) *
+      Math.cos(rad(lat2)) *
+      Math.sin(rad(lng2 - lng1) / 2) ** 2;
   return 6371 * 2 * Math.asin(Math.sqrt(h));
 }
 
@@ -124,7 +156,10 @@ export function isBlank(s: string | null | undefined): boolean {
 }
 
 /** Both notes kept (newline-separated) unless one is empty or they are the same. */
-export function mergeNotes(target: string | null | undefined, incoming: string | null | undefined): string {
+export function mergeNotes(
+  target: string | null | undefined,
+  incoming: string | null | undefined,
+): string {
   const t = target?.trim() ?? '';
   const i = incoming?.trim() ?? '';
   if (!i || t === i) return target ?? '';

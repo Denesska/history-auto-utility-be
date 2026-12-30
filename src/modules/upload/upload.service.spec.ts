@@ -18,14 +18,22 @@ describe('UploadService — access to the upload target', () => {
   const createPresignedPutUrl = jest.fn();
   // Record id 1 sits on my car, id 2 on someone else's, anything else does not exist.
   const onCar = async ({ where }: { where: { id: number } }) =>
-    where.id === 1 ? { car_id: MY_CAR } : where.id === 2 ? { car_id: OTHER_CAR } : null;
+    where.id === 1
+      ? { car_id: MY_CAR }
+      : where.id === 2
+        ? { car_id: OTHER_CAR }
+        : null;
   let service: UploadService;
 
   beforeEach(() => {
     jest.clearAllMocks();
     createPresignedPutUrl.mockResolvedValue('https://r2.example.test/put');
     create.mockResolvedValue({ id: 5 });
-    updateRecord.mockResolvedValue({ id: 5, file_key: 'k', uploaded_at: new Date() });
+    updateRecord.mockResolvedValue({
+      id: 5,
+      file_key: 'k',
+      uploaded_at: new Date(),
+    });
     const prisma = {
       uploadedFile: { create, update: updateRecord, findUnique: findRecord },
       document: { findUnique: onCar, update: updateDocument },
@@ -33,9 +41,14 @@ describe('UploadService — access to the upload target', () => {
       // Memory 1 is mine, memory 2 someone else's; both are in a trip on my car.
       tripMoment: {
         findUnique: async ({ where, select }: any) =>
-          select.trip ? { trip: { id: 3, car_id: MY_CAR } } : { user_id: where.id === 1 ? ME : ME + 1 },
+          select.trip
+            ? { trip: { id: 3, car_id: MY_CAR } }
+            : { user_id: where.id === 1 ? ME : ME + 1 },
       },
-      blogEntry: { findFirst: async ({ where }: any) => (where.id === 1 && where.user_id === ME ? { id: 1 } : null) },
+      blogEntry: {
+        findFirst: async ({ where }: any) =>
+          where.id === 1 && where.user_id === ME ? { id: 1 } : null,
+      },
     } as unknown as PrismaService;
     const carAccess = {
       assertHasAccess: jest.fn(async (carId: number) => {
@@ -43,11 +56,24 @@ describe('UploadService — access to the upload target', () => {
       }),
     } as unknown as CarAccessService;
     const config = { get: () => undefined } as unknown as ConfigService;
-    service = new UploadService(prisma, { createPresignedPutUrl } as unknown as StorageService, carAccess, { prewarm: jest.fn() } as never, { mirrorConfirmed: jest.fn() } as never, config);
+    service = new UploadService(
+      prisma,
+      { createPresignedPutUrl } as unknown as StorageService,
+      carAccess,
+      { prewarm: jest.fn() } as never,
+      { mirrorConfirmed: jest.fn() } as never,
+      config,
+    );
   });
 
   const request = (contextType: ContextType, contextId?: number) =>
-    service.requestUpload(ME, { originalFileName: 'a.pdf', mimeType: 'application/pdf', size: 10, contextType, contextId });
+    service.requestUpload(ME, {
+      originalFileName: 'a.pdf',
+      mimeType: 'application/pdf',
+      size: 10,
+      contextType,
+      contextId,
+    });
 
   it.each<[ContextType, number]>([
     ['document', 1],
@@ -74,7 +100,9 @@ describe('UploadService — access to the upload target', () => {
   });
 
   it('lets only its author add photos to a memory', async () => {
-    await expect(request('trip_moment', 1)).resolves.toMatchObject({ fileId: 5 });
+    await expect(request('trip_moment', 1)).resolves.toMatchObject({
+      fileId: 5,
+    });
     create.mockClear();
     await expect(request('trip_moment', 2)).rejects.toThrow(ForbiddenException);
     expect(create).not.toHaveBeenCalled();
@@ -85,14 +113,22 @@ describe('UploadService — access to the upload target', () => {
   });
 
   const pending = (contextId: number) => ({
-    id: 5, user_id: ME, status: 'PENDING', context_type: 'document', context_id: contextId,
-    file_key: 'k', original_file_name: 'a.pdf', size: 10,
+    id: 5,
+    user_id: ME,
+    status: 'PENDING',
+    context_type: 'document',
+    context_id: contextId,
+    file_key: 'k',
+    original_file_name: 'a.pdf',
+    size: 10,
   });
 
   it("does not replace the file of someone else's document on confirm", async () => {
     findRecord.mockResolvedValue(pending(2));
 
-    await expect(service.confirmUpload(ME, 5)).rejects.toThrow(NotFoundException);
+    await expect(service.confirmUpload(ME, 5)).rejects.toThrow(
+      NotFoundException,
+    );
     expect(updateRecord).not.toHaveBeenCalled();
     expect(updateDocument).not.toHaveBeenCalled();
   });

@@ -1,5 +1,8 @@
 import { Car, User, UserSettings } from '@prisma/client';
-import { MailLang, resolveMailLang } from '../../modules/mail/templates/base-email.template';
+import {
+  MailLang,
+  resolveMailLang,
+} from '../../modules/mail/templates/base-email.template';
 
 /** Helpers shared by the daily reminder jobs (document-reminders, maintenance-reminders). */
 
@@ -23,7 +26,9 @@ export function startOfDay(date: Date): Date {
 
 /** Whole calendar days from `today` (a start of day) to `date`; negative once it has passed. */
 export function daysUntil(date: Date, today: Date): number {
-  return Math.round((startOfDay(date).getTime() - today.getTime()) / MS_PER_DAY);
+  return Math.round(
+    (startOfDay(date).getTime() - today.getTime()) / MS_PER_DAY,
+  );
 }
 
 /**
@@ -41,20 +46,32 @@ export function dueReminderOffset(input: {
   /** Ends of this user's elapsed snooze / car mute, if any. */
   pausedUntil?: (Date | null | undefined)[];
 }): number | null {
-  const { daysLeft, reminderDays, sentOffsets, expiresAt, pausedUntil = [] } = input;
-  if (daysLeft === EXPIRED_OFFSET || reminderDays.includes(daysLeft)) return daysLeft;
+  const {
+    daysLeft,
+    reminderDays,
+    sentOffsets,
+    expiresAt,
+    pausedUntil = [],
+  } = input;
+  if (daysLeft === EXPIRED_OFFSET || reminderDays.includes(daysLeft))
+    return daysLeft;
   if (daysLeft < 0) return null;
-  const passed = reminderDays.filter(d => d > daysLeft);
+  const passed = reminderDays.filter((d) => d > daysLeft);
   if (!passed.length) return null;
   const offset = Math.min(...passed);
-  if (sentOffsets.some(d => d <= offset)) return null;
+  if (sentOffsets.some((d) => d <= offset)) return null;
   const passedOn = startOfDay(expiresAt);
   passedOn.setDate(passedOn.getDate() - offset);
-  return pausedUntil.some(until => until && startOfDay(until) >= passedOn) ? null : offset;
+  return pausedUntil.some((until) => until && startOfDay(until) >= passedOn)
+    ? null
+    : offset;
 }
 
 /** The recipient's own label for the car (private nickname, else make+model) plus the plate. */
-export function reminderCarLabel(car: Pick<Car, 'make' | 'model' | 'license_plate'>, nickname: string | undefined): string {
+export function reminderCarLabel(
+  car: Pick<Car, 'make' | 'model' | 'license_plate'>,
+  nickname: string | undefined,
+): string {
   const name = nickname ?? `${car.make} ${car.model}`.trim();
   return car.license_plate ? `${name} (${car.license_plate})` : name;
 }
@@ -64,7 +81,10 @@ export function reminderLang(user: UserWithSettings): MailLang {
 }
 
 /** Car owner + users with accepted CarUserAccess, deduplicated. */
-export function uniqueRecipients(car: { user: UserWithSettings; access_entries: { user: UserWithSettings }[] }): UserWithSettings[] {
+export function uniqueRecipients(car: {
+  user: UserWithSettings;
+  access_entries: { user: UserWithSettings }[];
+}): UserWithSettings[] {
   const byId = new Map<number, UserWithSettings>();
   byId.set(car.user.id, car.user);
   for (const entry of car.access_entries) {

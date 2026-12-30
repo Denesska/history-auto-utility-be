@@ -12,7 +12,10 @@ export interface BusinessAccessRejectedData {
   appUrl: string;
 }
 
-export function businessAccessApprovedEmail(lang: MailLang, data: BusinessAccessApprovedData): RenderedEmail {
+export function businessAccessApprovedEmail(
+  lang: MailLang,
+  data: BusinessAccessApprovedData,
+): RenderedEmail {
   if (lang === 'ru') {
     return {
       subject: 'Ваша заявка на бизнес-аккаунт одобрена',
@@ -63,7 +66,10 @@ export function businessAccessApprovedEmail(lang: MailLang, data: BusinessAccess
   };
 }
 
-export function businessAccessRejectedEmail(lang: MailLang, data: BusinessAccessRejectedData): RenderedEmail {
+export function businessAccessRejectedEmail(
+  lang: MailLang,
+  data: BusinessAccessRejectedData,
+): RenderedEmail {
   if (lang === 'ru') {
     return {
       subject: 'Ваша заявка на бизнес-аккаунт не одобрена',

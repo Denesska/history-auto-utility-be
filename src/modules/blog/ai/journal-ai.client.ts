@@ -1,8 +1,13 @@
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { GoogleGenAI, Part, Schema } from '@google/genai';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Sharp's callable CommonJS export needs import assignment with esModuleInterop:false.
 import sharp = require('sharp');
 import { getRequestSessionContext } from '../../../common/context/request-context';
 import { AiFeature } from '../../ai-usage/ai-features';
@@ -23,7 +28,10 @@ export interface JsonRequest {
 }
 
 const unavailable = (code: 'AI_UNAVAILABLE' | 'AI_DISABLED') =>
-  new ServiceUnavailableException({ code, message: 'The AI assistant is not available right now' });
+  new ServiceUnavailableException({
+    code,
+    message: 'The AI assistant is not available right now',
+  });
 
 /**
  * The Journal's only door to the AI provider. Missing GEMINI_API_KEY means "feature disabled",
@@ -79,7 +87,9 @@ export class JournalAiClient {
           return {
             result: JSON.parse(response.text ?? '') as T,
             inputTokens: usage?.promptTokenCount ?? 0,
-            outputTokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
+            outputTokens:
+              (usage?.candidatesTokenCount ?? 0) +
+              (usage?.thoughtsTokenCount ?? 0),
           };
         },
       );
@@ -87,7 +97,9 @@ export class JournalAiClient {
     } catch (err) {
       // Quota errors keep their own status and body.
       if ((err as { getStatus?: unknown })?.getStatus) throw err;
-      this.logger.error(`Journal AI call failed (${request.feature}): ${(err as Error)?.message}`);
+      this.logger.error(
+        `Journal AI call failed (${request.feature}): ${(err as Error)?.message}`,
+      );
       throw unavailable('AI_UNAVAILABLE');
     }
   }
@@ -97,9 +109,13 @@ export class JournalAiClient {
     const path = toUploadPath(src);
     if (!path) return null;
     try {
-      return await this.photoPartFromBuffer(await readFile(join(process.cwd(), path)));
+      return await this.photoPartFromBuffer(
+        await readFile(join(process.cwd(), path)),
+      );
     } catch (err) {
-      this.logger.warn(`Could not read a journal photo for AI: ${(err as Error)?.message}`);
+      this.logger.warn(
+        `Could not read a journal photo for AI: ${(err as Error)?.message}`,
+      );
       return null;
     }
   }
@@ -109,12 +125,21 @@ export class JournalAiClient {
     try {
       const data = await sharp(buffer)
         .rotate()
-        .resize({ width: AI_PHOTO_EDGE, height: AI_PHOTO_EDGE, fit: 'inside', withoutEnlargement: true })
+        .resize({
+          width: AI_PHOTO_EDGE,
+          height: AI_PHOTO_EDGE,
+          fit: 'inside',
+          withoutEnlargement: true,
+        })
         .jpeg({ quality: 75 })
         .toBuffer();
-      return { inlineData: { mimeType: 'image/jpeg', data: data.toString('base64') } };
+      return {
+        inlineData: { mimeType: 'image/jpeg', data: data.toString('base64') },
+      };
     } catch (err) {
-      this.logger.warn(`Could not read a photo for AI: ${(err as Error)?.message}`);
+      this.logger.warn(
+        `Could not read a photo for AI: ${(err as Error)?.message}`,
+      );
       return null;
     }
   }

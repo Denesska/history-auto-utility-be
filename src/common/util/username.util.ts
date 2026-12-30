@@ -2,7 +2,21 @@
 export const USERNAME_REGEX = /^[a-z0-9]{3,20}$/;
 
 /** Words dropped from an organization name when building its initials (legal forms). */
-const LEGAL_SUFFIXES = new Set(['srl', 'sa', 'sra', 'snc', 'scs', 'pfa', 'ii', 'llc', 'ltd', 'gmbh', 'inc', 'co', 'corp']);
+const LEGAL_SUFFIXES = new Set([
+  'srl',
+  'sa',
+  'sra',
+  'snc',
+  'scs',
+  'pfa',
+  'ii',
+  'llc',
+  'ltd',
+  'gmbh',
+  'inc',
+  'co',
+  'corp',
+]);
 
 /** Lowercase, diacritics stripped, a-z only (spaces, hyphens, digits dropped): "Ștefan" -> "stefan". */
 function lettersOnly(value: string): string {
@@ -27,7 +41,8 @@ export function baseUsername(firstName: string, lastName: string): string {
   } else {
     base = last.slice(0, 5) + first.slice(0, 2);
     // Very short names ("Li" + "A"): top up from the rest of the names.
-    if (base.length < 3) base += (first.slice(2) + last.slice(5)).slice(0, 3 - base.length);
+    if (base.length < 3)
+      base += (first.slice(2) + last.slice(5)).slice(0, 3 - base.length);
   }
   if (!base) base = 'user';
   return base.padEnd(3, '0');
@@ -40,10 +55,10 @@ export function orgInitials(orgName: string): string {
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter(w => w && !LEGAL_SUFFIXES.has(w));
+    .filter((w) => w && !LEGAL_SUFFIXES.has(w));
   return words
     .slice(0, 3)
-    .map(w => w[0])
+    .map((w) => w[0])
     .join('');
 }
 
@@ -51,7 +66,11 @@ export function orgInitials(orgName: string): string {
  * Candidates in order of preference: base, base+initials, base+2, base+3, ...
  * Lazy and infinite — the caller takes the first one that is free.
  */
-export function* usernameCandidates(firstName: string, lastName: string, orgName: string): Generator<string> {
+export function* usernameCandidates(
+  firstName: string,
+  lastName: string,
+  orgName: string,
+): Generator<string> {
   const base = baseUsername(firstName, lastName);
   yield base;
   const initials = orgInitials(orgName);

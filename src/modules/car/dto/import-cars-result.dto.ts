@@ -1,7 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
 
 export class ImportRowResultDto {
-  @ApiProperty({ description: '1-indexed row number in the uploaded file (header row excluded)' })
+  @ApiProperty({
+    description:
+      '1-indexed row number in the uploaded file (header row excluded)',
+  })
   row: number;
   @ApiProperty() success: boolean;
   @ApiProperty({ required: false, nullable: true }) carId?: number;

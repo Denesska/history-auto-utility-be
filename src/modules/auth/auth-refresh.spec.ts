@@ -10,7 +10,11 @@ describe('AuthService sliding refresh session', () => {
 
   const tokenIssuedAgo = (seconds: number) =>
     jwt.sign(
-      { sub: 'g1', ctx: { type: 'personal' }, iat: Math.floor(Date.now() / 1000) - seconds },
+      {
+        sub: 'g1',
+        ctx: { type: 'personal' },
+        iat: Math.floor(Date.now() / 1000) - seconds,
+      },
       { secret: process.env.JWT_REFRESH_SECRET, expiresIn: '30d' },
     );
 
@@ -34,7 +38,9 @@ describe('AuthService sliding refresh session', () => {
   });
 
   it('issues refresh tokens valid for 30 days', () => {
-    const decoded = jwt.decode(service.generateRefreshToken('g1', { type: 'personal' })) as any;
+    const decoded = jwt.decode(
+      service.generateRefreshToken('g1', { type: 'personal' }),
+    ) as any;
     expect(decoded.exp - decoded.iat).toBe(30 * DAY);
   });
 
@@ -48,9 +54,16 @@ describe('AuthService sliding refresh session', () => {
   it('re-issues a token older than a day, with the given context', async () => {
     const token = tokenIssuedAgo(2 * DAY);
     user.refresh_token = token;
-    await service.rotateRefreshTokenIfStale('g1', token, { type: 'business', orgId: 4, orgRole: 'admin' } as any);
+    await service.rotateRefreshTokenIfStale('g1', token, {
+      type: 'business',
+      orgId: 4,
+      orgRole: 'admin',
+    } as any);
     expect(user.refresh_token).not.toBe(token);
-    expect(service.getRefreshTokenContext(user.refresh_token!)).toMatchObject({ type: 'business', orgId: 4 });
+    expect(service.getRefreshTokenContext(user.refresh_token!)).toMatchObject({
+      type: 'business',
+      orgId: 4,
+    });
   });
 
   it('does not resurrect a session removed by a concurrent logout', async () => {

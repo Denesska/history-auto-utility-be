@@ -34,8 +34,14 @@ import { BusinessAccessModule } from './modules/business-access/business-access.
 import { SupplierModule } from './modules/supplier/supplier.module';
 import { DriverAssignmentModule } from './modules/driver-assignment/driver-assignment.module';
 import { FleetCostModule } from './modules/fleet-cost/fleet-cost.module';
-import { ContextEnforcementInterceptor, RequestContextMiddleware } from './common/context';
-import { FeatureEnforcementInterceptor, FeaturesModule } from './common/features';
+import {
+  ContextEnforcementInterceptor,
+  RequestContextMiddleware,
+} from './common/context';
+import {
+  FeatureEnforcementInterceptor,
+  FeaturesModule,
+} from './common/features';
 import { LegalEnforcementInterceptor, LegalModule } from './modules/legal';
 import { AccountModule } from './modules/account/account.module';
 import { AiUsageModule } from './modules/ai-usage/ai-usage.module';
@@ -43,6 +49,7 @@ import { TripModule } from './modules/trip/trip.module';
 import { TripReceiptModule } from './modules/trip-receipt/trip-receipt.module';
 import { TripStoryModule } from './modules/trip-story/trip-story.module';
 import { GeoModule } from './modules/geo/geo.module';
+import { HealthModule } from './modules/health/health.module';
 
 @Module({
   imports: [
@@ -62,6 +69,7 @@ import { GeoModule } from './modules/geo/geo.module';
     SaleContractModule,
     BlogModule,
     AppVersionModule,
+    HealthModule,
     UploadModule,
     UserSettingsModule,
     BootstrapModule,
@@ -118,4 +126,3 @@ export class AppModule implements NestModule {
     consumer.apply(RequestContextMiddleware).forRoutes('{*splat}');
   }
 }
-

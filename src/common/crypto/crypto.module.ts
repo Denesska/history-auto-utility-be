@@ -15,8 +15,8 @@ import { FieldEncryptionService } from './field-encryption.service';
  * whichever feature module needs it (sale-contract, user identity).
  */
 @Module({
-    imports: [ConfigModule],
-    providers: [FieldEncryptionService],
-    exports: [FieldEncryptionService],
+  imports: [ConfigModule],
+  providers: [FieldEncryptionService],
+  exports: [FieldEncryptionService],
 })
 export class CryptoModule {}

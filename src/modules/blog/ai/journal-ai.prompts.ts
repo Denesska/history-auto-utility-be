@@ -20,7 +20,10 @@ export const CORRECT_SCHEMA = {
       type: Type.ARRAY,
       items: {
         type: Type.OBJECT,
-        properties: { id: { type: Type.INTEGER }, segments: { type: Type.ARRAY, items: { type: Type.STRING } } },
+        properties: {
+          id: { type: Type.INTEGER },
+          segments: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
         required: ['id', 'segments'],
       },
     },
@@ -40,7 +43,10 @@ export const LAYOUT_SCHEMA = {
       type: Type.ARRAY,
       items: {
         type: Type.OBJECT,
-        properties: { photos: { type: Type.ARRAY, items: { type: Type.INTEGER } }, after_block: { type: Type.INTEGER } },
+        properties: {
+          photos: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+          after_block: { type: Type.INTEGER },
+        },
         required: ['photos', 'after_block'],
       },
     },
@@ -81,7 +87,10 @@ export const GENERATE_SCHEMA = {
       items: {
         type: Type.OBJECT,
         properties: {
-          type: { type: Type.STRING, enum: ['paragraph', 'heading', 'list', 'quote', 'photos'] },
+          type: {
+            type: Type.STRING,
+            enum: ['paragraph', 'heading', 'list', 'quote', 'photos'],
+          },
           text: { type: Type.STRING },
           items: { type: Type.ARRAY, items: { type: Type.STRING } },
           photos: { type: Type.ARRAY, items: { type: Type.INTEGER } },

@@ -10,7 +10,8 @@ import { getRequestSessionContext } from '../../common/context/request-context';
 const MAX_OUTPUT_TOKENS = 1024;
 
 const CATEGORY_VALUES = Object.values(ServiceCategory).filter(
-    (value) => value !== ServiceCategory.COMBUSTIBIL && value !== ServiceCategory.OTHER,
+  (value) =>
+    value !== ServiceCategory.COMBUSTIBIL && value !== ServiceCategory.OTHER,
 );
 
 const PROMPT = `You are classifying a Romanian vehicle maintenance/repair record into exactly one category, based on its title and any part names listed. Categories:
@@ -28,12 +29,12 @@ const PROMPT = `You are classifying a Romanian vehicle maintenance/repair record
 If nothing matches confidently, set "category" to null and "confidence" to "low". Never guess a category just because you're unsure — use null instead so the caller knows no suggestion could be made.`;
 
 const RESPONSE_SCHEMA = {
-    type: Type.OBJECT,
-    properties: {
-        category: { type: Type.STRING, enum: CATEGORY_VALUES, nullable: true },
-        confidence: { type: Type.STRING, enum: ['high', 'medium', 'low'] },
-    },
-    required: ['confidence'],
+  type: Type.OBJECT,
+  properties: {
+    category: { type: Type.STRING, enum: CATEGORY_VALUES, nullable: true },
+    confidence: { type: Type.STRING, enum: ['high', 'medium', 'low'] },
+  },
+  required: ['confidence'],
 };
 
 /**
@@ -41,15 +42,15 @@ const RESPONSE_SCHEMA = {
  * as opposed to simply not being confident enough to suggest a category.
  */
 export class CategorySuggestionServiceUnavailableError extends Error {
-    constructor() {
-        super('Category suggestion service is temporarily unavailable.');
-        this.name = 'CategorySuggestionServiceUnavailableError';
-    }
+  constructor() {
+    super('Category suggestion service is temporarily unavailable.');
+    this.name = 'CategorySuggestionServiceUnavailableError';
+  }
 }
 
 export interface CategorySuggestion {
-    category: ServiceCategory | null;
-    confidence: 'high' | 'medium' | 'low';
+  category: ServiceCategory | null;
+  confidence: 'high' | 'medium' | 'low';
 }
 
 /**
@@ -63,85 +64,106 @@ export interface CategorySuggestion {
  */
 @Injectable()
 export class CategorySuggestionService {
-    private readonly logger = new Logger(CategorySuggestionService.name);
-    private readonly client: GoogleGenAI | null;
-    private readonly model: string;
+  private readonly logger = new Logger(CategorySuggestionService.name);
+  private readonly client: GoogleGenAI | null;
+  private readonly model: string;
 
-    constructor(
-        private readonly config: ConfigService,
-        private readonly aiUsage: AiUsageService,
-    ) {
-        const apiKey = this.config.get<string>('GEMINI_API_KEY');
-        this.model = this.config.get<string>('GEMINI_MODEL') || 'gemini-3.6-flash';
-        this.client = apiKey ? new GoogleGenAI({ apiKey }) : null;
+  constructor(
+    private readonly config: ConfigService,
+    private readonly aiUsage: AiUsageService,
+  ) {
+    const apiKey = this.config.get<string>('GEMINI_API_KEY');
+    this.model = this.config.get<string>('GEMINI_MODEL') || 'gemini-3.6-flash';
+    this.client = apiKey ? new GoogleGenAI({ apiKey }) : null;
 
-        if (!this.client) {
-            this.logger.warn('GEMINI_API_KEY is not set — AI category suggestion is disabled.');
-        }
+    if (!this.client) {
+      this.logger.warn(
+        'GEMINI_API_KEY is not set — AI category suggestion is disabled.',
+      );
     }
+  }
 
-    async suggest(description: string, partNames: string[], userId: number | null = null): Promise<CategorySuggestion | null> {
-        if (!this.client) return null;
-        if (!description?.trim() && !partNames.length) return null;
+  async suggest(
+    description: string,
+    partNames: string[],
+    userId: number | null = null,
+  ): Promise<CategorySuggestion | null> {
+    if (!this.client) return null;
+    if (!description?.trim() && !partNames.length) return null;
 
-        try {
-            const client = this.client;
-            const ctx = getRequestSessionContext();
-            const orgId = ctx?.type === 'business' ? ctx.orgId : null;
-            // Over quota: behave exactly like "AI had no suggestion" (run(skip) returns null and records the blocked row).
-            const response = await this.aiUsage.run(
-                { feature: 'maintenance_category', userId, orgId, provider: 'gemini', model: this.model, onLimit: 'skip' },
-                async () => {
-                    const res = await client.models.generateContent({
-                        model: this.model,
-                        contents: [
-                            {
-                                role: 'user',
-                                parts: [
-                                    {
-                                        text: `${PROMPT}\n\nTitle: ${description || '(none)'}\nParts: ${partNames.length ? partNames.join(', ') : '(none)'}`,
-                                    },
-                                ],
-                            },
-                        ],
-                        config: {
-                            responseMimeType: 'application/json',
-                            responseSchema: RESPONSE_SCHEMA,
-                            temperature: 0,
-                            maxOutputTokens: MAX_OUTPUT_TOKENS,
-                            httpOptions: { timeout: 30_000 },
-                        },
-                    });
-                    const usage = res.usageMetadata;
-                    return {
-                        result: res,
-                        inputTokens: usage?.promptTokenCount ?? 0,
-                        outputTokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
-                    };
-                },
-            );
-            if (!response) return null;
+    try {
+      const client = this.client;
+      const ctx = getRequestSessionContext();
+      const orgId = ctx?.type === 'business' ? ctx.orgId : null;
+      // Over quota: behave exactly like "AI had no suggestion" (run(skip) returns null and records the blocked row).
+      const response = await this.aiUsage.run(
+        {
+          feature: 'maintenance_category',
+          userId,
+          orgId,
+          provider: 'gemini',
+          model: this.model,
+          onLimit: 'skip',
+        },
+        async () => {
+          const res = await client.models.generateContent({
+            model: this.model,
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: `${PROMPT}\n\nTitle: ${description || '(none)'}\nParts: ${partNames.length ? partNames.join(', ') : '(none)'}`,
+                  },
+                ],
+              },
+            ],
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: RESPONSE_SCHEMA,
+              temperature: 0,
+              maxOutputTokens: MAX_OUTPUT_TOKENS,
+              httpOptions: { timeout: 30_000 },
+            },
+          });
+          const usage = res.usageMetadata;
+          return {
+            result: res,
+            inputTokens: usage?.promptTokenCount ?? 0,
+            outputTokens:
+              (usage?.candidatesTokenCount ?? 0) +
+              (usage?.thoughtsTokenCount ?? 0),
+          };
+        },
+      );
+      if (!response) return null;
 
-            const parsed = JSON.parse(response.text ?? '');
-            const category = CATEGORY_VALUES.includes(parsed?.category) ? (parsed.category as ServiceCategory) : null;
-            const confidence = ['high', 'medium', 'low'].includes(parsed?.confidence) ? parsed.confidence : 'low';
-            return { category, confidence };
-        } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
-            this.logger.error(`Category suggestion failed: ${message}`);
-            if (this.isServiceUnavailable(err, message)) {
-                throw new CategorySuggestionServiceUnavailableError();
-            }
-            return null;
-        }
+      const parsed = JSON.parse(response.text ?? '');
+      const category = CATEGORY_VALUES.includes(parsed?.category)
+        ? (parsed.category as ServiceCategory)
+        : null;
+      const confidence = ['high', 'medium', 'low'].includes(parsed?.confidence)
+        ? parsed.confidence
+        : 'low';
+      return { category, confidence };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error(`Category suggestion failed: ${message}`);
+      if (this.isServiceUnavailable(err, message)) {
+        throw new CategorySuggestionServiceUnavailableError();
+      }
+      return null;
     }
+  }
 
-    // Distinguishes a transient Gemini outage/overload (HTTP 503 "UNAVAILABLE") from any other
-    // failure — the SDK error shape isn't strongly typed, so check status/code fields first and
-    // fall back to sniffing the (often JSON-stringified) message.
-    private isServiceUnavailable(err: unknown, message: string): boolean {
-        const status = (err as { status?: number; code?: number })?.status ?? (err as { code?: number })?.code;
-        if (status === 503) return true;
-        return /"code"\s*:\s*503/.test(message) || /UNAVAILABLE/.test(message);
-    }
+  // Distinguishes a transient Gemini outage/overload (HTTP 503 "UNAVAILABLE") from any other
+  // failure — the SDK error shape isn't strongly typed, so check status/code fields first and
+  // fall back to sniffing the (often JSON-stringified) message.
+  private isServiceUnavailable(err: unknown, message: string): boolean {
+    const status =
+      (err as { status?: number; code?: number })?.status ??
+      (err as { code?: number })?.code;
+    if (status === 503) return true;
+    return /"code"\s*:\s*503/.test(message) || /UNAVAILABLE/.test(message);
+  }
 }

@@ -22,7 +22,8 @@ export const ALLOW_NO_ORG_METADATA_KEY = 'hau:scope:allow-no-org';
  */
 export const Scope = (...args: Array<ScopeName | ScopeOptions>) => {
   const scopes = args.filter((a): a is ScopeName => typeof a === 'string');
-  const options = args.find((a): a is ScopeOptions => typeof a === 'object') ?? {};
+  const options =
+    args.find((a): a is ScopeOptions => typeof a === 'object') ?? {};
   return applyDecorators(
     SetMetadata(SCOPE_METADATA_KEY, scopes),
     SetMetadata(ALLOW_NO_ORG_METADATA_KEY, !!options.allowNoOrg),

@@ -18,10 +18,31 @@ import { ExpenseDuplicateService } from './expense-duplicate.service';
 
 // MaintenanceRecordModule imports this module back (Istoric -> trip sync), hence forwardRef on both sides.
 @Module({
-  imports: [PrismaModule, StorageModule, CarAccessModule, ExchangeRateModule, UploadModule, DocumentModule, MailModule, NotificationsModule, forwardRef(() => MaintenanceRecordModule)],
+  imports: [
+    PrismaModule,
+    StorageModule,
+    CarAccessModule,
+    ExchangeRateModule,
+    UploadModule,
+    DocumentModule,
+    MailModule,
+    NotificationsModule,
+    forwardRef(() => MaintenanceRecordModule),
+  ],
   // TripAccessController first: its static `trip/shared` must win over TripController's `trip/:id`.
   controllers: [TripAccessController, TripController],
-  providers: [TripAccessService, TripService, TripFuelSyncService, ExpenseDuplicateService, TripVignetteService],
-  exports: [TripService, TripAccessService, TripFuelSyncService, ExpenseDuplicateService],
+  providers: [
+    TripAccessService,
+    TripService,
+    TripFuelSyncService,
+    ExpenseDuplicateService,
+    TripVignetteService,
+  ],
+  exports: [
+    TripService,
+    TripAccessService,
+    TripFuelSyncService,
+    ExpenseDuplicateService,
+  ],
 })
 export class TripModule {}

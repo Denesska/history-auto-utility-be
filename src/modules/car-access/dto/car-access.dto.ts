@@ -41,5 +41,6 @@ export class SharedCarDto {
   @ApiPropertyOptional({ nullable: true }) organization_id: number | null;
   @ApiPropertyOptional({ nullable: true }) organization_name: string | null;
   /** Who owns the car (first/last name + email only). Null if it can't be resolved. */
-  @ApiPropertyOptional({ type: ShareUserSearchResultDto, nullable: true }) owner: ShareUserSearchResultDto | null;
+  @ApiPropertyOptional({ type: ShareUserSearchResultDto, nullable: true })
+  owner: ShareUserSearchResultDto | null;
 }

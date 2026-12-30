@@ -66,7 +66,11 @@ describe('TripStoryService.generate photos', () => {
       getQuota: () => Promise.resolve({}),
     };
     service = new TripStoryService(
-      { trip: { findUniqueOrThrow: () => Promise.resolve({ journal_entry: null }) } } as never,
+      {
+        trip: {
+          findUniqueOrThrow: () => Promise.resolve({ journal_entry: null }),
+        },
+      } as never,
       { getTripStoryContext: () => Promise.resolve(ctx) } as never,
       {} as never,
       {} as never,
@@ -122,20 +126,38 @@ describe('TripStoryService: a story written by someone else', () => {
     const update = jest.fn();
     const create = jest.fn();
     const prisma = {
-      trip: { findUniqueOrThrow: () => Promise.resolve({ car_id: 3, journal_entry: { user_id: AUTHOR } }), update },
+      trip: {
+        findUniqueOrThrow: () =>
+          Promise.resolve({ car_id: 3, journal_entry: { user_id: AUTHOR } }),
+        update,
+      },
       blogEntry: { create },
     };
-    const ctx = { trip: { finished_at: at(20) }, expenses: [], moments: [moment(50, 10, 'A note')], photos: [] };
+    const ctx = {
+      trip: { finished_at: at(20) },
+      expenses: [],
+      moments: [moment(50, 10, 'A note')],
+      photos: [],
+    };
     const trips = { getTripStoryContext: () => Promise.resolve(ctx) };
     const unused = {} as any;
-    const service = new TripStoryService(prisma as any, trips as any, unused, unused, unused, unused);
+    const service = new TripStoryService(
+      prisma as any,
+      trips as any,
+      unused,
+      unused,
+      unused,
+      unused,
+    );
     return { service, update, create };
   }
 
   it('cannot be replaced by a participant saving their own', async () => {
     const { service, update, create } = build();
 
-    await expect(service.save(1, PARTICIPANT, { blocks: [] } as any)).rejects.toMatchObject({
+    await expect(
+      service.save(1, PARTICIPANT, { blocks: [] } as any),
+    ).rejects.toMatchObject({
       response: { code: 'TRIP_STORY_ALREADY_WRITTEN' },
     });
     expect(update).not.toHaveBeenCalled();

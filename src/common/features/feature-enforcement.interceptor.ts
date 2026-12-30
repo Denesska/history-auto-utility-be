@@ -1,4 +1,10 @@
-import { CallHandler, ExecutionContext, ForbiddenException, Injectable, NestInterceptor } from '@nestjs/common';
+import {
+  CallHandler,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  NestInterceptor,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Observable } from 'rxjs';
 import { parseSessionContext } from '../context/session-context';
@@ -18,17 +24,28 @@ export class FeatureEnforcementInterceptor implements NestInterceptor {
     private readonly features: FeatureAccessService,
   ) {}
 
-  async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
+  async intercept(
+    context: ExecutionContext,
+    next: CallHandler,
+  ): Promise<Observable<unknown>> {
     if (context.getType() !== 'http') return next.handle();
 
     const req = context.switchToHttp().getRequest();
     if (!req.user) return next.handle();
 
-    const key = this.reflector.getAllAndOverride<FeatureKey | undefined>(FEATURE_METADATA_KEY, [context.getHandler(), context.getClass()]);
+    const key = this.reflector.getAllAndOverride<FeatureKey | undefined>(
+      FEATURE_METADATA_KEY,
+      [context.getHandler(), context.getClass()],
+    );
     if (!key) return next.handle();
 
-    if (!(await this.features.isEnabled(parseSessionContext(req.user.ctx), key))) {
-      throw new ForbiddenException({ code: 'FEATURE_DISABLED', message: 'This feature is not enabled for your organization' });
+    if (
+      !(await this.features.isEnabled(parseSessionContext(req.user.ctx), key))
+    ) {
+      throw new ForbiddenException({
+        code: 'FEATURE_DISABLED',
+        message: 'This feature is not enabled for your organization',
+      });
     }
     return next.handle();
   }
