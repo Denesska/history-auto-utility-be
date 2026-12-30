@@ -1,5 +1,10 @@
 import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Scope } from '../../common/context/scope.decorator';
 import { RequestWithUser } from '../auth/express-request.interface';
@@ -22,16 +27,25 @@ export class BusinessAccessController {
   constructor(private readonly businessAccessService: BusinessAccessService) {}
 
   @Get('me')
-  @ApiOperation({ summary: "Current user's business access status and whether they can create an organization" })
+  @ApiOperation({
+    summary:
+      "Current user's business access status and whether they can create an organization",
+  })
   @ApiResponse({ status: 200, type: BusinessAccessStatusDto })
   getMyStatus(@Req() req: RequestWithUser): Promise<BusinessAccessStatusDto> {
     return this.businessAccessService.getMyStatus(req.user.id);
   }
 
   @Post('request')
-  @ApiOperation({ summary: 'Submit a request to be allowed to create an organization (company name + optional note)' })
+  @ApiOperation({
+    summary:
+      'Submit a request to be allowed to create an organization (company name + optional note)',
+  })
   @ApiResponse({ status: 201, type: BusinessAccessStatusDto })
-  submitRequest(@Req() req: RequestWithUser, @Body() dto: CreateBusinessAccessRequestDto): Promise<BusinessAccessStatusDto> {
+  submitRequest(
+    @Req() req: RequestWithUser,
+    @Body() dto: CreateBusinessAccessRequestDto,
+  ): Promise<BusinessAccessStatusDto> {
     return this.businessAccessService.submitRequest(req.user.id, dto);
   }
 }

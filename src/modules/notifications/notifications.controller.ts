@@ -1,6 +1,24 @@
 import { Scope } from '../../common/context/scope.decorator';
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { ApiCookieAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiCookieAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RequestWithUser } from '../auth/express-request.interface';
 import { NotificationsService } from './notifications.service';
@@ -26,7 +44,10 @@ export class NotificationsController {
     @Req() req: RequestWithUser,
     @Query('unreadOnly') unreadOnly?: string,
   ): Promise<NotificationDto[]> {
-    return this.notificationsService.findForUser(req.user.id, unreadOnly === 'true');
+    return this.notificationsService.findForUser(
+      req.user.id,
+      unreadOnly === 'true',
+    );
   }
 
   @Get('unread-count')
@@ -75,7 +96,9 @@ export class NotificationsController {
 
   @Post('push-token')
   @HttpCode(204)
-  @ApiOperation({ summary: 'Register a device push token for the current user' })
+  @ApiOperation({
+    summary: 'Register a device push token for the current user',
+  })
   @ApiResponse({ status: 204 })
   registerPushToken(
     @Body() dto: RegisterPushTokenDto,

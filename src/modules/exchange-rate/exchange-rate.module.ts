@@ -4,8 +4,8 @@ import { ExchangeRateService } from './exchange-rate.service';
 
 /** Official BNR exchange rates (RON per foreign unit). Reusable — import where needed. */
 @Module({
-    controllers: [ExchangeRateController],
-    providers: [ExchangeRateService],
-    exports: [ExchangeRateService],
+  controllers: [ExchangeRateController],
+  providers: [ExchangeRateService],
+  exports: [ExchangeRateService],
 })
 export class ExchangeRateModule {}

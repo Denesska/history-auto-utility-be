@@ -39,6 +39,21 @@ export class BlogEntryDto {
   @ApiProperty({ example: 1 })
   user_id: number;
 
+  @ApiProperty({
+    description:
+      'false = the story of a trip the caller can open, written by someone else (read only).',
+  })
+  is_author: boolean;
+
+  @ApiProperty({
+    description:
+      'The caller removed this shared entry from their Journal list.',
+  })
+  is_hidden: boolean;
+
+  @ApiProperty({ example: 'Ana Pop' })
+  author_name: string;
+
   @ApiProperty({ enum: BlogCategory, example: BlogCategory.VEHICLE })
   category: BlogCategory;
 
@@ -69,7 +84,10 @@ export class BlogEntryDto {
   @ApiProperty({ example: false })
   is_pinned: boolean;
 
-  @ApiProperty({ example: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', nullable: true })
+  @ApiProperty({
+    example: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+    nullable: true,
+  })
   cover_gradient: string | null;
 
   @ApiProperty({ example: '/uploads/blog/cover.jpg', nullable: true })
@@ -96,7 +114,11 @@ export class BlogEntryDto {
   @ApiProperty({ nullable: true })
   series_title: string | null;
 
-  @ApiProperty({ type: [BlogSeriesPartDto], nullable: true, description: 'Oldest first; only on a single entry' })
+  @ApiProperty({
+    type: [BlogSeriesPartDto],
+    nullable: true,
+    description: 'Oldest first; only on a single entry',
+  })
   series_parts: BlogSeriesPartDto[] | null;
 
   @ApiProperty({ type: [BlogTagDto] })

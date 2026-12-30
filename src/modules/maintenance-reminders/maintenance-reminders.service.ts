@@ -1,15 +1,43 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
-import { Car, CarStatus, MaintenanceRecord, MaintenanceReminderSent, Prisma, ReminderSnooze, CarReminderMute, CarMaintenanceSetting, PlanItemKey, ServiceCategory } from '@prisma/client';
+import {
+  Car,
+  CarStatus,
+  MaintenanceRecord,
+  MaintenanceReminderSent,
+  Prisma,
+  ReminderSnooze,
+  CarReminderMute,
+  CarMaintenanceSetting,
+  PlanItemKey,
+  ServiceCategory,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { FeatureAccessService } from '../../common/features/feature-access.service';
 import { MailService } from '../mail/mail.service';
-import { MaintenanceDueData, MaintenanceDueStage } from '../mail/templates/maintenance-due.template';
+import {
+  MaintenanceDueData,
+  MaintenanceDueStage,
+} from '../mail/templates/maintenance-due.template';
 import { NotificationsService } from '../notifications/notifications.service';
-import { carMuteMapKey, isCarMuted, planSnoozeKey, snoozeMapKey, snoozeState } from '../reminder-snooze/reminder-snooze.service';
+import {
+  carMuteMapKey,
+  isCarMuted,
+  planSnoozeKey,
+  snoozeMapKey,
+  snoozeState,
+} from '../reminder-snooze/reminder-snooze.service';
 import { PLAN_ITEM_TO_CATEGORY } from '../maintenance-record/plan-item.catalog';
-import { OVERDUE_STEP_DAYS, computePlanDueItems, decideDueAction, decideStage, PlanDueItem, PlanRecordInput, PlanSettingInput } from '../maintenance-record/plan-due.util';
+import {
+  OVERDUE_STEP_DAYS,
+  computePlanDueItems,
+  decideDueAction,
+  decideStage,
+  PlanDueItem,
+  PlanRecordInput,
+  PlanSettingInput,
+} from '../maintenance-record/plan-due.util';
 import {
   DEFAULT_REMINDER_DAYS,
   EMAIL_RETRY_DAYS,
@@ -26,7 +54,9 @@ import {
 type CarWithRecipients = Car & {
   user: UserWithSettings;
   access_entries: { user: UserWithSettings }[];
-  maintenanceRecords: (MaintenanceRecord & { plan_items: { item: PlanItemKey }[] })[];
+  maintenanceRecords: (MaintenanceRecord & {
+    plan_items: { item: PlanItemKey }[];
+  })[];
 };
 
 /** Mileage not refreshed for this long is ignored: the decision falls back to the date only. */
@@ -116,7 +146,10 @@ export class MaintenanceRemindersService {
     try {
       await this.run();
     } catch (error) {
-      this.logger.error(`Maintenance reminder run crashed: ${(error as Error).message}`, (error as Error).stack);
+      this.logger.error(
+        `Maintenance reminder run crashed: ${(error as Error).message}`,
+        (error as Error).stack,
+      );
     }
   }
 
@@ -137,67 +170,111 @@ export class MaintenanceRemindersService {
       failures: 0,
       candidates: [],
     };
-    this.logger.log(`Maintenance reminder run started (today=${summary.today}, dryRun=${dryRun})`);
+    this.logger.log(
+      `Maintenance reminder run started (today=${summary.today}, dryRun=${dryRun})`,
+    );
 
     // Loaded once for the whole run — orgs with 'maintenance' off don't get reminded.
-    const disabledOrgIds = await this.featureAccess.disabledOrgIds('maintenance');
+    const disabledOrgIds =
+      await this.featureAccess.disabledOrgIds('maintenance');
 
     const allCars = (await this.prisma.car.findMany({
       where: { status: CarStatus.ACTIVE, maintenanceRecords: { some: {} } },
       include: {
         user: { include: { settings: true } },
-        access_entries: { where: { accepted_at: { not: null } }, include: { user: { include: { settings: true } } } },
-        maintenanceRecords: { include: { plan_items: { select: { item: true } } } },
+        access_entries: {
+          where: { accepted_at: { not: null } },
+          include: { user: { include: { settings: true } } },
+        },
+        maintenanceRecords: {
+          include: { plan_items: { select: { item: true } } },
+        },
       },
     })) as CarWithRecipients[];
-    const cars = allCars.filter(car => car.organization_id == null || !disabledOrgIds.has(car.organization_id));
+    const cars = allCars.filter(
+      (car) =>
+        car.organization_id == null || !disabledOrgIds.has(car.organization_id),
+    );
     summary.carsScanned = cars.length;
-    const carIds = cars.map(c => c.id);
+    const carIds = cars.map((c) => c.id);
 
-    const nicknameRows = await this.prisma.carUserNickname.findMany({ where: { car_id: { in: carIds } } });
-    const nicknames = new Map(nicknameRows.map(r => [`${r.car_id}:${r.user_id}`, r.nickname]));
+    const nicknameRows = await this.prisma.carUserNickname.findMany({
+      where: { car_id: { in: carIds } },
+    });
+    const nicknames = new Map(
+      nicknameRows.map((r) => [`${r.car_id}:${r.user_id}`, r.nickname]),
+    );
 
     // The user's Plan settings (tracked on/off per item, any profile). The active profile and its custom
     // intervals are client-only state, so only `tracked` is honoured server-side (see resolveSettings).
-    const settingRows = await this.prisma.carMaintenanceSetting.findMany({ where: { car_id: { in: carIds } } });
+    const settingRows = await this.prisma.carMaintenanceSetting.findMany({
+      where: { car_id: { in: carIds } },
+    });
     const settingsByUserCar = new Map<string, CarMaintenanceSetting[]>();
     for (const row of settingRows) {
       const k = `${row.car_id}:${row.user_id}`;
       settingsByUserCar.set(k, [...(settingsByUserCar.get(k) ?? []), row]);
     }
 
-    const sentRows = await this.prisma.maintenanceReminderSent.findMany({ where: { car_id: { in: carIds } } });
+    const sentRows = await this.prisma.maintenanceReminderSent.findMany({
+      where: { car_id: { in: carIds } },
+    });
     const snoozeRows = await this.prisma.reminderSnooze.findMany({
-      where: { kind: { in: ['MAINTENANCE_PLAN', 'MAINTENANCE_RECORD'] }, car_id: { in: carIds } },
+      where: {
+        kind: { in: ['MAINTENANCE_PLAN', 'MAINTENANCE_RECORD'] },
+        car_id: { in: carIds },
+      },
     });
     const ctx: RunContext = {
       summary,
       nicknames,
-      mutes: new Map((await this.prisma.carReminderMute.findMany({ where: { car_id: { in: carIds } } })).map(r => [carMuteMapKey(r.user_id, r.car_id), r])),
+      mutes: new Map(
+        (
+          await this.prisma.carReminderMute.findMany({
+            where: { car_id: { in: carIds } },
+          })
+        ).map((r) => [carMuteMapKey(r.user_id, r.car_id), r]),
+      ),
       now,
-      snoozes: new Map(snoozeRows.map(r => [snoozeMapKey(r.user_id, r.kind, r.item_key), r])),
-      sent: new Map(sentRows.map(r => [`${r.user_id}:${r.car_id}:${r.key}`, r])),
+      snoozes: new Map(
+        snoozeRows.map((r) => [snoozeMapKey(r.user_id, r.kind, r.item_key), r]),
+      ),
+      sent: new Map(
+        sentRows.map((r) => [`${r.user_id}:${r.car_id}:${r.key}`, r]),
+      ),
     };
 
     for (const car of cars) {
       const odometer = this.freshOdometer(car, now);
-      if ((car.actual_mileage ?? car.current_mileage) != null && odometer == null) summary.carsWithStaleMileage++;
-      const records: PlanRecordInput[] = car.maintenanceRecords.map(r => ({
+      if (
+        (car.actual_mileage ?? car.current_mileage) != null &&
+        odometer == null
+      )
+        summary.carsWithStaleMileage++;
+      const records: PlanRecordInput[] = car.maintenanceRecords.map((r) => ({
         id: r.id,
         service_date: r.service_date,
         mileage: r.mileage,
-        plan_items: r.plan_items.map(p => p.item),
+        plan_items: r.plan_items.map((p) => p.item),
       }));
 
-      for (const user of uniqueRecipients(car).filter(u => options.onlyUserId == null || u.id === options.onlyUserId)) {
+      for (const user of uniqueRecipients(car).filter(
+        (u) => options.onlyUserId == null || u.id === options.onlyUserId,
+      )) {
         if (!(user.settings?.maintenance_reminders_enabled ?? true)) continue;
-        if (isCarMuted(ctx.mutes.get(carMuteMapKey(user.id, car.id)), now)) continue;
-        const carLabel = reminderCarLabel(car, nicknames.get(`${car.id}:${user.id}`));
+        if (isCarMuted(ctx.mutes.get(carMuteMapKey(user.id, car.id)), now))
+          continue;
+        const carLabel = reminderCarLabel(
+          car,
+          nicknames.get(`${car.id}:${user.id}`),
+        );
         const items = computePlanDueItems({
           car,
           odometer,
           records,
-          settings: this.resolveSettings(settingsByUserCar.get(`${car.id}:${user.id}`)),
+          settings: this.resolveSettings(
+            settingsByUserCar.get(`${car.id}:${user.id}`),
+          ),
           now,
         });
         summary.itemsConsidered += items.length;
@@ -214,27 +291,48 @@ export class MaintenanceRemindersService {
           }
         }
 
-        const reminderDays = user.settings?.expiry_reminder_days ?? DEFAULT_REMINDER_DAYS;
+        const reminderDays =
+          user.settings?.expiry_reminder_days ?? DEFAULT_REMINDER_DAYS;
         for (const record of car.maintenanceRecords) {
           if (!record.expiry_date) continue;
           const daysLeft = daysUntil(record.expiry_date, today);
-          const snooze = ctx.snoozes.get(snoozeMapKey(user.id, 'MAINTENANCE_RECORD', String(record.id)));
+          const snooze = ctx.snoozes.get(
+            snoozeMapKey(user.id, 'MAINTENANCE_RECORD', String(record.id)),
+          );
           const snoozed = snoozeState(snooze, today);
           if (snoozed === 'silent') continue;
-          const snoozeEnded = snoozed === 'ended' && daysLeft >= -SNOOZE_END_MAX_DAYS_PAST;
+          const snoozeEnded =
+            snoozed === 'ended' && daysLeft >= -SNOOZE_END_MAX_DAYS_PAST;
           const offset = snoozeEnded
             ? daysLeft
             : dueReminderOffset({
                 daysLeft,
                 reminderDays,
-                sentOffsets: this.sentRecordOffsets(ctx, user.id, car.id, record.id),
+                sentOffsets: this.sentRecordOffsets(
+                  ctx,
+                  user.id,
+                  car.id,
+                  record.id,
+                ),
                 expiresAt: record.expiry_date,
-                pausedUntil: [snooze?.until, ctx.mutes.get(carMuteMapKey(user.id, car.id))?.until],
+                pausedUntil: [
+                  snooze?.until,
+                  ctx.mutes.get(carMuteMapKey(user.id, car.id))?.until,
+                ],
               });
           if (offset == null) continue;
           summary.itemsConsidered++;
           try {
-            await this.handleRecordDate(ctx, user, car, carLabel, record, daysLeft, offset, snoozeEnded ? (snooze as ReminderSnooze) : undefined);
+            await this.handleRecordDate(
+              ctx,
+              user,
+              car,
+              carLabel,
+              record,
+              daysLeft,
+              offset,
+              snoozeEnded ? (snooze as ReminderSnooze) : undefined,
+            );
           } catch (error) {
             summary.failures++;
             this.logger.error(
@@ -250,7 +348,7 @@ export class MaintenanceRemindersService {
 
     this.logger.log(
       `Maintenance reminder run finished (dryRun=${dryRun}): cars=${summary.carsScanned} items=${summary.itemsConsidered} ` +
-        `staleMileageCars=${summary.carsWithStaleMileage} candidates=${summary.candidates.filter(c => c.action !== 'already-sent').length} ` +
+        `staleMileageCars=${summary.carsWithStaleMileage} candidates=${summary.candidates.filter((c) => c.action !== 'already-sent').length} ` +
         `inApp=${summary.inApp} push=${summary.push} emailSent=${summary.emailSent} ` +
         `emailFailed=${summary.emailFailed} failures=${summary.failures}`,
     );
@@ -261,9 +359,12 @@ export class MaintenanceRemindersService {
    * One setting per item for this user+car. Profiles are client-only state, so across all the user's
    * profiles: any `tracked = false` wins (the dismissal), else any `tracked = true`; custom intervals are ignored.
    */
-  private resolveSettings(rows: CarMaintenanceSetting[] = []): PlanSettingInput[] {
+  private resolveSettings(
+    rows: CarMaintenanceSetting[] = [],
+  ): PlanSettingInput[] {
     const byItem = new Map<PlanItemKey, boolean>();
-    for (const r of rows) byItem.set(r.item, (byItem.get(r.item) ?? true) && r.tracked);
+    for (const r of rows)
+      byItem.set(r.item, (byItem.get(r.item) ?? true) && r.tracked);
     return [...byItem].map(([item, tracked]) => ({ item, tracked }));
   }
 
@@ -277,10 +378,15 @@ export class MaintenanceRemindersService {
     if (odometer == null) return null;
     const signals = [
       car.actual_mileage_updated_at?.getTime(),
-      ...car.maintenanceRecords.filter(r => r.mileage != null).map(r => r.service_date.getTime()),
+      ...car.maintenanceRecords
+        .filter((r) => r.mileage != null)
+        .map((r) => r.service_date.getTime()),
     ].filter((t): t is number => t != null);
     if (!signals.length) return null;
-    return now.getTime() - Math.max(...signals) > STALE_MILEAGE_DAYS * MS_PER_DAY ? null : odometer;
+    return now.getTime() - Math.max(...signals) >
+      STALE_MILEAGE_DAYS * MS_PER_DAY
+      ? null
+      : odometer;
   }
 
   /** SOON / DUE once per cycle (cycle = the item's latest linked record), then OVERDUE every 30 days after DUE. */
@@ -293,12 +399,21 @@ export class MaintenanceRemindersService {
     today: Date,
   ): Promise<void> {
     const daysToDue = item.nextDueDate
-      ? Math.round((startOfDay(item.nextDueDate).getTime() - today.getTime()) / MS_PER_DAY)
+      ? Math.round(
+          (startOfDay(item.nextDueDate).getTime() - today.getTime()) /
+            MS_PER_DAY,
+        )
       : null;
     const decision = decideStage(item, daysToDue);
     if (!decision) return;
 
-    const snooze = ctx.snoozes.get(snoozeMapKey(user.id, 'MAINTENANCE_PLAN', planSnoozeKey(item.item, item.lastRecordId)));
+    const snooze = ctx.snoozes.get(
+      snoozeMapKey(
+        user.id,
+        'MAINTENANCE_PLAN',
+        planSnoozeKey(item.item, item.lastRecordId),
+      ),
+    );
     const snoozed = snoozeState(snooze, today);
     if (snoozed === 'silent') return;
 
@@ -314,12 +429,22 @@ export class MaintenanceRemindersService {
       // normal key stops the same stage from being sent again tomorrow.
       let endPast = 0;
       if (decision.stage === 'DUE') {
-        const dueSince = [dueRow?.created_at, item.nextDueDate && item.nextDueDate < today ? item.nextDueDate : null]
+        const dueSince = [
+          dueRow?.created_at,
+          item.nextDueDate && item.nextDueDate < today
+            ? item.nextDueDate
+            : null,
+        ]
           .filter((d): d is Date => d != null)
           .reduce((a, b) => (a < b ? a : b), today);
-        endPast = Math.round((today.getTime() - startOfDay(dueSince).getTime()) / MS_PER_DAY);
+        endPast = Math.round(
+          (today.getTime() - startOfDay(dueSince).getTime()) / MS_PER_DAY,
+        );
       }
-      const endStage: MaintenanceDueStage = decision.stage === 'DUE' && endPast >= OVERDUE_STEP_DAYS ? 'OVERDUE' : decision.stage;
+      const endStage: MaintenanceDueStage =
+        decision.stage === 'DUE' && endPast >= OVERDUE_STEP_DAYS
+          ? 'OVERDUE'
+          : decision.stage;
       const payload: ReminderPayload = {
         carId: car.id,
         carLabel,
@@ -334,16 +459,28 @@ export class MaintenanceRemindersService {
         recordId: item.lastRecordId,
         snoozeEnd: true,
       };
-      await this.handleSnoozeEnd(ctx, user, car, `${base}:${endStage === 'OVERDUE' ? 'DUE' : endStage}`, payload, snooze as ReminderSnooze);
+      await this.handleSnoozeEnd(
+        ctx,
+        user,
+        car,
+        `${base}:${endStage === 'OVERDUE' ? 'DUE' : endStage}`,
+        payload,
+        snooze as ReminderSnooze,
+      );
       return;
     }
     if (decision.stage === 'SOON' && dueRow) return; // already past SOON for this cycle
     if (decision.stage === 'DUE') {
       // Became due at the earlier of the passed due date and the first time a DUE was sent (km-based due has no date).
-      const dueSince = [dueRow?.created_at, item.nextDueDate && item.nextDueDate < today ? item.nextDueDate : null]
+      const dueSince = [
+        dueRow?.created_at,
+        item.nextDueDate && item.nextDueDate < today ? item.nextDueDate : null,
+      ]
         .filter((d): d is Date => d != null)
         .reduce((a, b) => (a < b ? a : b), today);
-      const pastDays = Math.round((today.getTime() - startOfDay(dueSince).getTime()) / MS_PER_DAY);
+      const pastDays = Math.round(
+        (today.getTime() - startOfDay(dueSince).getTime()) / MS_PER_DAY,
+      );
       const action = decideDueAction(pastDays, !!dueRow);
       if (!action) return;
       if (action.stage === 'OVERDUE') {
@@ -394,16 +531,37 @@ export class MaintenanceRemindersService {
       recordId: record.id,
     };
     if (endedSnooze) {
-      await this.handleSnoozeEnd(ctx, user, car, `rec:${record.id}:${daysLeft}`, { ...payload, snoozeEnd: true }, endedSnooze);
+      await this.handleSnoozeEnd(
+        ctx,
+        user,
+        car,
+        `rec:${record.id}:${daysLeft}`,
+        { ...payload, snoozeEnd: true },
+        endedSnooze,
+      );
       return;
     }
-    await this.handleReminder(ctx, user, car, `rec:${record.id}:${offset}`, payload);
+    await this.handleReminder(
+      ctx,
+      user,
+      car,
+      `rec:${record.id}:${offset}`,
+      payload,
+    );
   }
 
   /** Offsets already sent for a record date (`rec:<id>:<offset>` rows, not the snooze-end ones). */
-  private sentRecordOffsets(ctx: RunContext, userId: number, carId: number, recordId: number): number[] {
+  private sentRecordOffsets(
+    ctx: RunContext,
+    userId: number,
+    carId: number,
+    recordId: number,
+  ): number[] {
     const prefix = `${userId}:${carId}:rec:${recordId}:`;
-    return [...ctx.sent.keys()].filter(k => k.startsWith(prefix)).map(k => Number(k.slice(prefix.length))).filter(Number.isInteger);
+    return [...ctx.sent.keys()]
+      .filter((k) => k.startsWith(prefix))
+      .map((k) => Number(k.slice(prefix.length)))
+      .filter(Number.isInteger);
   }
 
   /**
@@ -419,22 +577,37 @@ export class MaintenanceRemindersService {
     payload: ReminderPayload,
     snooze: ReminderSnooze,
   ): Promise<void> {
-    const until = snooze.until ? snooze.until.toLocaleDateString('sv-SE') : 'none';
+    const until = snooze.until
+      ? snooze.until.toLocaleDateString('sv-SE')
+      : 'none';
     const key = `${markerKey}:SNOOZE_END:${until}`;
     const before = ctx.summary.candidates.length;
     await this.handleReminder(ctx, user, car, key, payload);
     const cand = ctx.summary.candidates[before];
     if (cand && cand.action === 'send') cand.action = 'snooze-end';
     if (ctx.summary.dryRun) return;
-    await this.prisma.reminderSnooze.update({ where: { id: snooze.id }, data: { end_notified_at: new Date() } });
+    await this.prisma.reminderSnooze.update({
+      where: { id: snooze.id },
+      data: { end_notified_at: new Date() },
+    });
     if (!ctx.sent.has(`${user.id}:${car.id}:${markerKey}`)) {
       try {
         const row = await this.prisma.maintenanceReminderSent.create({
-          data: { user_id: user.id, car_id: car.id, key: markerKey, data: payload as unknown as Prisma.InputJsonValue, email_sent: true },
+          data: {
+            user_id: user.id,
+            car_id: car.id,
+            key: markerKey,
+            data: payload as unknown as Prisma.InputJsonValue,
+            email_sent: true,
+          },
         });
         ctx.sent.set(`${user.id}:${car.id}:${markerKey}`, row);
       } catch (error) {
-        if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
+        if (!(
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002'
+        ))
+          throw error;
       }
     }
   }
@@ -478,45 +651,90 @@ export class MaintenanceRemindersService {
       return;
     }
 
-    await this.notificationsService.create(user.id, 'MAINTENANCE_DUE', { ...payload, lang }, { forcePush: true });
+    await this.notificationsService.create(
+      user.id,
+      'MAINTENANCE_DUE',
+      { ...payload, lang },
+      { forcePush: true },
+    );
     summary.inApp++;
     summary.push++;
 
     let row: MaintenanceReminderSent;
     try {
       row = await this.prisma.maintenanceReminderSent.create({
-        data: { user_id: user.id, car_id: car.id, key, data: payload as unknown as Prisma.InputJsonValue, email_sent: false },
+        data: {
+          user_id: user.id,
+          car_id: car.id,
+          key,
+          data: payload as unknown as Prisma.InputJsonValue,
+          email_sent: false,
+        },
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return;
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      )
+        return;
       throw error;
     }
     ctx.sent.set(`${user.id}:${car.id}:${key}`, row);
     await this.sendEmail(summary, row.id, user, payload);
   }
 
-  private async sendEmail(summary: RunSummary, rowId: number, user: UserWithSettings, payload: ReminderPayload): Promise<void> {
-    const ok = await this.mailService.sendMaintenanceDue(user.email, reminderLang(user), {
-      ...payload,
-      appUrl: this.configService.get<string>('FE_BASE_URL', 'http://localhost:4200'),
-    });
+  private async sendEmail(
+    summary: RunSummary,
+    rowId: number,
+    user: UserWithSettings,
+    payload: ReminderPayload,
+  ): Promise<void> {
+    const ok = await this.mailService.sendMaintenanceDue(
+      user.email,
+      reminderLang(user),
+      {
+        ...payload,
+        appUrl: this.configService.get<string>(
+          'FE_BASE_URL',
+          'http://localhost:4200',
+        ),
+      },
+    );
     if (ok) {
       summary.emailSent++;
-      await this.prisma.maintenanceReminderSent.update({ where: { id: rowId }, data: { email_sent: true } });
+      await this.prisma.maintenanceReminderSent.update({
+        where: { id: rowId },
+        data: { email_sent: true },
+      });
     } else {
       summary.emailFailed++;
     }
   }
 
   /** Re-sends only the email for reminders whose email failed earlier (notification/push already went out). */
-  private async retryFailedEmails(ctx: RunContext, onlyUserId?: number): Promise<void> {
+  private async retryFailedEmails(
+    ctx: RunContext,
+    onlyUserId?: number,
+  ): Promise<void> {
     const { summary } = ctx;
     const rows = await this.prisma.maintenanceReminderSent.findMany({
-      where: { ...(onlyUserId != null ? { user_id: onlyUserId } : {}), email_sent: false, created_at: { gte: new Date(Date.now() - EMAIL_RETRY_DAYS * MS_PER_DAY) } },
+      where: {
+        ...(onlyUserId != null ? { user_id: onlyUserId } : {}),
+        email_sent: false,
+        created_at: {
+          gte: new Date(Date.now() - EMAIL_RETRY_DAYS * MS_PER_DAY),
+        },
+      },
       include: { user: { include: { settings: true } } },
     });
     for (const row of rows) {
-      if (isCarMuted(ctx.mutes.get(carMuteMapKey(row.user_id, row.car_id)), ctx.now)) continue;
+      if (
+        isCarMuted(
+          ctx.mutes.get(carMuteMapKey(row.user_id, row.car_id)),
+          ctx.now,
+        )
+      )
+        continue;
       const payload = row.data as unknown as ReminderPayload | null;
       if (!payload) continue;
       summary.candidates.push({
@@ -525,7 +743,7 @@ export class MaintenanceRemindersService {
         carId: row.car_id,
         carLabel: payload.carLabel,
         item: (payload.item as PlanItemKey | undefined) ?? null,
-      category: payload.category as ServiceCategory,
+        category: payload.category as ServiceCategory,
         stage: payload.stage,
         key: row.key,
         daysLeft: payload.daysLeft ?? null,
@@ -534,14 +752,18 @@ export class MaintenanceRemindersService {
         action: 'retry-email',
       });
       if (summary.dryRun) {
-        this.logger.log(`[dry-run] would retry email for reminder row ${row.id} (user ${row.user_id}, car ${row.car_id})`);
+        this.logger.log(
+          `[dry-run] would retry email for reminder row ${row.id} (user ${row.user_id}, car ${row.car_id})`,
+        );
         continue;
       }
       try {
         await this.sendEmail(summary, row.id, row.user, payload);
       } catch (error) {
         summary.failures++;
-        this.logger.error(`Email retry failed for reminder row ${row.id}: ${(error as Error).message}`);
+        this.logger.error(
+          `Email retry failed for reminder row ${row.id}: ${(error as Error).message}`,
+        );
       }
     }
   }

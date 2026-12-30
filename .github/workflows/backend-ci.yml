@@ -1,0 +1,76 @@
+name: Backend CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Verify backend source
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CI: 'true'
+      NODE_ENV: test
+      TZ: UTC
+      # Prisma validate/generate require configuration, not a live database.
+      # Use a nonfunctional loopback endpoint. Never inject real credentials.
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:1/hau_ci?schema=public
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Match the currently deployed backend runtime.
+          node-version: '22.23.3'
+          cache: npm
+
+      - name: Test release evidence helper
+        run: node --test scripts/ci/release-evidence.test.mjs
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Validate schema and generate Prisma client
+        id: prisma
+        run: |
+          npx --no-install prisma validate
+          npx --no-install prisma generate
+
+      - name: Lint (read-only)
+        run: npm run lint:ci
+
+      # Still report tests and build if lint fails; all failures block the job.
+      - name: Unit tests (mocked integrations)
+        if: ${{ !cancelled() && steps.prisma.outcome == 'success' }}
+        run: npm test -- --ci --runInBand
+
+      - name: Compile backend
+        if: ${{ !cancelled() && steps.prisma.outcome == 'success' }}
+        run: npm run build
+
+      - name: Record verified checkout evidence
+        if: ${{ success() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+        run: node scripts/ci/release-evidence.mjs .github/workflows/backend-ci.yml "${RUNNER_TEMP}/ci-evidence.json"
+      - name: Upload source validation evidence
+        if: ${{ success() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hau-ci-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-evidence.json
+          if-no-files-found: error
+          retention-days: 7

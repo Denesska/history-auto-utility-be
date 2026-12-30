@@ -1,5 +1,19 @@
-import { Body, Controller, Delete, Get, HttpCode, Req, Res, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -36,9 +50,15 @@ export class AccountController {
   }
 
   @Get('export')
-  @ApiOperation({ summary: 'Download all personal data held about the calling user (GDPR Art. 15/20)' })
+  @ApiOperation({
+    summary:
+      'Download all personal data held about the calling user (GDPR Art. 15/20)',
+  })
   @ApiResponse({ status: 200, description: 'A JSON file download.' })
-  async exportMyData(@Req() req: RequestWithUser, @Res({ passthrough: true }) res: Response): Promise<Record<string, unknown>> {
+  async exportMyData(
+    @Req() req: RequestWithUser,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Record<string, unknown>> {
     const data = await this.accountService.exportMyData(req.user.id);
     const fileName = `hau-export-${new Date().toISOString().slice(0, 10)}.json`;
     res.set({
@@ -50,9 +70,15 @@ export class AccountController {
 
   @Delete()
   @HttpCode(200)
-  @ApiOperation({ summary: "Permanently delete the calling user's account and personal data (GDPR Art. 17)" })
+  @ApiOperation({
+    summary:
+      "Permanently delete the calling user's account and personal data (GDPR Art. 17)",
+  })
   @ApiResponse({ status: 200, description: 'Account deleted.' })
-  @ApiResponse({ status: 400, description: 'ACCOUNT_DELETE_CONFIRMATION_MISMATCH' })
+  @ApiResponse({
+    status: 400,
+    description: 'ACCOUNT_DELETE_CONFIRMATION_MISMATCH',
+  })
   @ApiResponse({ status: 403, description: 'ACCOUNT_COMPANY_MANAGED' })
   @ApiResponse({ status: 409, description: 'ACCOUNT_OWNS_ORGANIZATION' })
   async deleteMyAccount(

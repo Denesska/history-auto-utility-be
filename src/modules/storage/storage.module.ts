@@ -7,7 +7,17 @@ import { StorageService } from './storage.service';
 
 @Module({
   imports: [PrismaModule],
-  providers: [StorageService, LocalUploadService, AttachmentCleanupService, AttachmentMirrorService],
-  exports: [StorageService, LocalUploadService, AttachmentCleanupService, AttachmentMirrorService],
+  providers: [
+    StorageService,
+    LocalUploadService,
+    AttachmentCleanupService,
+    AttachmentMirrorService,
+  ],
+  exports: [
+    StorageService,
+    LocalUploadService,
+    AttachmentCleanupService,
+    AttachmentMirrorService,
+  ],
 })
 export class StorageModule {}

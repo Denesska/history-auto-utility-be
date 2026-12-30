@@ -6,6 +6,7 @@ describe('AttachmentCleanupService', () => {
   const findMany = jest.fn();
   const update = jest.fn();
   const count = jest.fn();
+  const countRows = jest.fn();
   const deleteObject = jest.fn();
   let service: AttachmentCleanupService;
 
@@ -13,14 +14,43 @@ describe('AttachmentCleanupService', () => {
     { id: 1, file_key: 'k1' },
     { id: 2, file_key: 'k2' },
   ];
-  const markedDeleted = () => update.mock.calls.map(([query]) => query.where.id);
+  // The whole uploaded_files table; `update` writes to it, so later counts see earlier removals.
+  let rows: { id: number; file_key: string; status: string }[];
+  const row = (id: number, file_key: string) => ({
+    id,
+    file_key,
+    status: 'UPLOADED',
+  });
+  const markedDeleted = () =>
+    update.mock.calls.map(([query]) => query.where.id);
 
   beforeEach(() => {
     jest.resetAllMocks();
     findMany.mockResolvedValue(files);
     count.mockResolvedValue(0);
-    const prisma = { uploadedFile: { findMany, update }, document: { count } } as unknown as PrismaService;
-    service = new AttachmentCleanupService(prisma, { deleteObject } as unknown as StorageService);
+    rows = files.map((f) => row(f.id, f.file_key));
+    countRows.mockImplementation(
+      async ({ where }) =>
+        rows.filter(
+          (r) =>
+            r.file_key === where.file_key &&
+            r.id !== where.id.not &&
+            r.status !== where.status.not,
+        ).length,
+    );
+    update.mockImplementation(async ({ where, data }) =>
+      Object.assign(
+        rows.find((r) => r.id === where.id)!,
+        data,
+      ),
+    );
+    const prisma = {
+      uploadedFile: { findMany, update, count: countRows },
+      document: { count },
+    } as unknown as PrismaService;
+    service = new AttachmentCleanupService(prisma, {
+      deleteObject,
+    } as unknown as StorageService);
     jest.spyOn(service['logger'], 'error').mockImplementation(() => undefined);
   });
 
@@ -43,12 +73,35 @@ describe('AttachmentCleanupService', () => {
   });
 
   it('keeps an object a document still points to', async () => {
-    count.mockImplementation(async ({ where }) => (where.file_url === 'k1' ? 1 : 0));
+    count.mockImplementation(async ({ where }) =>
+      where.file_url === 'k1' ? 1 : 0,
+    );
 
     await service.removeFor(['document'], [7]);
 
     expect(deleteObject.mock.calls).toEqual([['k2']]);
     expect(markedDeleted()).toEqual([2]);
+  });
+
+  it('keeps an object another live row shares, and still marks its own row deleted', async () => {
+    rows = [row(1, 'k1'), row(3, 'k1')];
+    findMany.mockResolvedValue([files[0]]);
+
+    await service.removeFor(['maintenance'], [7]);
+
+    expect(deleteObject).not.toHaveBeenCalled();
+    expect(markedDeleted()).toEqual([1]);
+  });
+
+  it('removes a shared object once, when its last row goes in the same call', async () => {
+    const shared = [row(1, 'k1'), row(3, 'k1')];
+    rows = shared;
+    findMany.mockResolvedValue([...shared]);
+
+    await service.removeFor(['maintenance', 'trip_expense'], [7]);
+
+    expect(deleteObject.mock.calls).toEqual([['k1']]);
+    expect(markedDeleted()).toEqual([1, 3]);
   });
 
   it('leaves the row un-deleted when storage fails, and carries on with the others', async () => {

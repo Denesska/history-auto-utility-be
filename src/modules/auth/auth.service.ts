@@ -1,10 +1,24 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
 import { JwtUserPayload } from './dto/jwt-payload.dto';
 import { DEV_BYPASS_USER } from './auth.constants';
-import { parseSessionContext, SessionContext } from '../../common/context/session-context';
+import {
+  parseSessionContext,
+  SessionContext,
+} from '../../common/context/session-context';
+
+// Sliding session: every successful refresh of a token older than this re-issues
+// it, so only REFRESH_TOKEN_LIFETIME of inactivity ends the session.
+const REFRESH_TOKEN_LIFETIME = '30d';
+const REFRESH_ROTATE_AFTER_SECONDS = 24 * 60 * 60;
 
 const BCRYPT_ROUNDS = 10;
 
@@ -27,7 +41,10 @@ export class AuthService {
   generateRefreshToken(userId: string, ctx: SessionContext): string {
     return this.jwtService.sign(
       { sub: userId, ctx },
-      { secret: process.env.JWT_REFRESH_SECRET, expiresIn: '7d' },
+      {
+        secret: process.env.JWT_REFRESH_SECRET,
+        expiresIn: REFRESH_TOKEN_LIFETIME,
+      },
     );
   }
 
@@ -41,15 +58,46 @@ export class AuthService {
   async getRefreshTokenByUserId(userId: string): Promise<string | null> {
     const user = await this.prisma.user.findUnique({
       where: { google_id: userId },
-      select: { refresh_token: true },
+      select: { refresh_token: true, disabled_at: true },
     });
+    // A disabled account can't extend its session, whatever is still stored.
+    if (user?.disabled_at) {
+      return null;
+    }
     return user?.refresh_token || null;
+  }
+
+  /**
+   * Replaces the stored refresh token if it was issued more than a day ago.
+   * The update is conditional on the stored value being unchanged, so a
+   * concurrent logout (or a new login) is never overwritten.
+   */
+  async rotateRefreshTokenIfStale(
+    userId: string,
+    currentToken: string,
+    ctx: SessionContext,
+  ): Promise<void> {
+    const issuedAt = (
+      this.jwtService.decode(currentToken) as { iat?: number } | null
+    )?.iat;
+    if (
+      issuedAt &&
+      Date.now() / 1000 - issuedAt <= REFRESH_ROTATE_AFTER_SECONDS
+    ) {
+      return;
+    }
+    await this.prisma.user.updateMany({
+      where: { google_id: userId, refresh_token: currentToken },
+      data: { refresh_token: this.generateRefreshToken(userId, ctx) },
+    });
   }
 
   /** Context a refresh token was issued with; personal for refresh tokens issued before contexts existed. */
   getRefreshTokenContext(refreshToken: string): SessionContext | null {
     try {
-      const decoded = this.jwtService.verify(refreshToken, { secret: process.env.JWT_REFRESH_SECRET });
+      const decoded = this.jwtService.verify(refreshToken, {
+        secret: process.env.JWT_REFRESH_SECRET,
+      });
       return decoded?.ctx ? parseSessionContext(decoded.ctx) : null;
     } catch {
       return null;
@@ -61,18 +109,31 @@ export class AuthService {
    * (with the caller's role); zero or several leave `orgId` null so the
    * frontend shows the organization picker.
    */
-  async resolveBusinessContext(userId: number, preferredOrgId?: number): Promise<SessionContext> {
+  async resolveBusinessContext(
+    userId: number,
+    preferredOrgId?: number,
+  ): Promise<SessionContext> {
     const memberships = await this.prisma.organizationMembership.findMany({
       where: { user_id: userId, accepted_at: { not: null } },
       select: { organization_id: true, role: true },
     });
     if (memberships.length === 1) {
-      return { type: 'business', orgId: memberships[0].organization_id, orgRole: memberships[0].role };
+      return {
+        type: 'business',
+        orgId: memberships[0].organization_id,
+        orgRole: memberships[0].role,
+      };
     }
     // Logged in through a company code: that organization wins over the picker.
-    const preferred = preferredOrgId ? memberships.find(m => m.organization_id === preferredOrgId) : undefined;
+    const preferred = preferredOrgId
+      ? memberships.find((m) => m.organization_id === preferredOrgId)
+      : undefined;
     if (preferred) {
-      return { type: 'business', orgId: preferred.organization_id, orgRole: preferred.role };
+      return {
+        type: 'business',
+        orgId: preferred.organization_id,
+        orgRole: preferred.role,
+      };
     }
     return { type: 'business', orgId: null };
   }
@@ -86,12 +147,19 @@ export class AuthService {
    * `{ type: 'business', orgId: null }` — the same picker state as a fresh
    * business login without an org — rather than failing the refresh.
    */
-  async revalidateBusinessContext(googleId: string, ctx: SessionContext): Promise<SessionContext> {
+  async revalidateBusinessContext(
+    googleId: string,
+    ctx: SessionContext,
+  ): Promise<SessionContext> {
     if (ctx.type !== 'business' || ctx.orgId === null) {
       return ctx;
     }
     const membership = await this.prisma.organizationMembership.findFirst({
-      where: { organization_id: ctx.orgId, accepted_at: { not: null }, user: { google_id: googleId } },
+      where: {
+        organization_id: ctx.orgId,
+        accepted_at: { not: null },
+        user: { google_id: googleId },
+      },
       select: { role: true },
     });
     if (!membership) {
@@ -101,9 +169,17 @@ export class AuthService {
   }
 
   /** Context for POST /auth/context; throws 403 NOT_ORG_MEMBER unless the user has an ACCEPTED membership in the organization. */
-  async buildOrganizationContext(userId: number, organizationId: number): Promise<SessionContext> {
+  async buildOrganizationContext(
+    userId: number,
+    organizationId: number,
+  ): Promise<SessionContext> {
     const membership = await this.prisma.organizationMembership.findUnique({
-      where: { organization_id_user_id: { organization_id: organizationId, user_id: userId } },
+      where: {
+        organization_id_user_id: {
+          organization_id: organizationId,
+          user_id: userId,
+        },
+      },
       select: { role: true, accepted_at: true },
     });
     if (!membership || !membership.accepted_at) {
@@ -113,15 +189,24 @@ export class AuthService {
         message: 'You are not an accepted member of this organization',
       });
     }
-    return { type: 'business', orgId: organizationId, orgRole: membership.role };
+    return {
+      type: 'business',
+      orgId: organizationId,
+      orgRole: membership.role,
+    };
   }
 
   /** `/auth/me` helper: adds `orgName` to a business ctx that has an organization selected. */
-  async enrichContext(ctx: SessionContext): Promise<SessionContext & { orgName?: string | null }> {
+  async enrichContext(
+    ctx: SessionContext,
+  ): Promise<SessionContext & { orgName?: string | null }> {
     if (ctx.type !== 'business' || ctx.orgId === null) {
       return ctx;
     }
-    const org = await this.prisma.organization.findUnique({ where: { id: ctx.orgId }, select: { name: true } });
+    const org = await this.prisma.organization.findUnique({
+      where: { id: ctx.orgId },
+      select: { name: true },
+    });
     return { ...ctx, orgName: org?.name ?? null };
   }
 
@@ -154,14 +239,24 @@ export class AuthService {
    * `companyCode` (with `username`) still resolves `username@code` and
    * requires membership of that org. Any miss is the same generic 401.
    */
-  async validateLocalLoginInput(input: { email?: string; companyCode?: string; username?: string; password: string }) {
-    const identifier = (input.username ?? input.email ?? '').trim().toLowerCase();
+  async validateLocalLoginInput(input: {
+    email?: string;
+    companyCode?: string;
+    username?: string;
+    password: string;
+  }) {
+    const identifier = (input.username ?? input.email ?? '')
+      .trim()
+      .toLowerCase();
     let organizationId: number | undefined;
     let where: { username: string } | { email: string };
     if (input.companyCode && input.username) {
       const code = input.companyCode.trim().toLowerCase();
       where = { email: `${identifier}@${code}` };
-      const org = await this.prisma.organization.findUnique({ where: { login_code: code }, select: { id: true } });
+      const org = await this.prisma.organization.findUnique({
+        where: { login_code: code },
+        select: { id: true },
+      });
       organizationId = org?.id;
     } else if (identifier.includes('@')) {
       where = { email: identifier };
@@ -170,7 +265,12 @@ export class AuthService {
     }
     this.logger.debug(`local-login: lookup by ${JSON.stringify(where)}`);
 
-    const user = await this.validateLocalLogin(where, input.password, organizationId, !!input.companyCode);
+    const user = await this.validateLocalLogin(
+      where,
+      input.password,
+      organizationId,
+      !!input.companyCode,
+    );
     return { user, organizationId };
   }
 
@@ -182,14 +282,21 @@ export class AuthService {
     requireOrganization = false,
   ): Promise<JwtUserPayload & { must_change_password: boolean }> {
     const user = await this.prisma.user.findUnique({ where });
-    this.logger.debug(`local-login: lookup ${user ? `matched user ${user.id}` : 'matched no user'}`);
+    this.logger.debug(
+      `local-login: lookup ${user ? `matched user ${user.id}` : 'matched no user'}`,
+    );
     if (!user || !user.password_hash || user.disabled_at) {
       throw new UnauthorizedException('Invalid credentials');
     }
     if (requireOrganization) {
       const membership = requiredOrganizationId
         ? await this.prisma.organizationMembership.findUnique({
-            where: { organization_id_user_id: { organization_id: requiredOrganizationId, user_id: user.id } },
+            where: {
+              organization_id_user_id: {
+                organization_id: requiredOrganizationId,
+                user_id: user.id,
+              },
+            },
             select: { accepted_at: true },
           })
         : null;
@@ -203,7 +310,12 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    return { id: user.id, google_id: user.google_id, email: user.email, must_change_password: user.must_change_password };
+    return {
+      id: user.id,
+      google_id: user.google_id,
+      email: user.email,
+      must_change_password: user.must_change_password,
+    };
   }
 
   /**
@@ -213,10 +325,16 @@ export class AuthService {
    * default one the company gave out) so a stolen access token alone can't
    * silently take over the account.
    */
-  async changePassword(userId: number, currentPassword: string, newPassword: string): Promise<void> {
+  async changePassword(
+    userId: number,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<void> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user?.password_hash) {
-      throw new BadRequestException('This account has no password login to change');
+      throw new BadRequestException(
+        'This account has no password login to change',
+      );
     }
 
     const matches = await bcrypt.compare(currentPassword, user.password_hash);
@@ -225,7 +343,10 @@ export class AuthService {
     }
 
     const password_hash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
-    await this.prisma.user.update({ where: { id: userId }, data: { password_hash, must_change_password: false } });
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { password_hash, must_change_password: false },
+    });
   }
 
   async removeRefreshToken(googleId: string): Promise<void> {
@@ -247,7 +368,11 @@ export class AuthService {
         throw new UnauthorizedException('Token is invalid: userId not found');
       }
 
-      return { google_id: decoded.sub as string, email: decoded['email'], ctx: parseSessionContext(decoded['ctx']) };
+      return {
+        google_id: decoded.sub as string,
+        email: decoded['email'],
+        ctx: parseSessionContext(decoded['ctx']),
+      };
     } catch {
       throw new UnauthorizedException('Invalid token');
     }

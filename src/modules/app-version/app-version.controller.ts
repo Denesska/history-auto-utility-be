@@ -1,4 +1,12 @@
-import { Body, Controller, Get, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -34,7 +42,10 @@ export class AppVersionController {
   @Scope('any', { allowNoOrg: true })
   @SkipLegalConsent()
   @ApiOperation({ summary: 'Whether the installed native app needs an update' })
-  check(@Body() dto: AppCheckDto, @Req() req: { user?: { id: number } }): Promise<AppCheckResultDto> {
+  check(
+    @Body() dto: AppCheckDto,
+    @Req() req: { user?: { id: number } },
+  ): Promise<AppCheckResultDto> {
     return this.updates.check(dto, req.user?.id);
   }
 }

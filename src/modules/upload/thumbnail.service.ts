@@ -1,8 +1,19 @@
 import { Injectable, Logger } from '@nestjs/common';
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Sharp's callable CommonJS export needs import assignment with esModuleInterop:false.
 import sharp = require('sharp');
-import { StorageService, ThumbWidth, thumbKey } from '../storage/storage.service';
+import {
+  StorageService,
+  ThumbWidth,
+  thumbKey,
+} from '../storage/storage.service';
 
-export const THUMB_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+export const THUMB_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+];
 export const MAX_THUMB_SOURCE_BYTES = 40 * 1024 * 1024;
 const THUMB_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
@@ -21,7 +32,9 @@ export class ThumbnailService {
     const key = thumbKey(fileKey, width);
     let job = this.inflight.get(key);
     if (!job) {
-      job = this.generate(fileKey, key, width).finally(() => this.inflight.delete(key));
+      job = this.generate(fileKey, key, width).finally(() =>
+        this.inflight.delete(key),
+      );
       this.inflight.set(key, job);
     }
     await job;
@@ -31,15 +44,22 @@ export class ThumbnailService {
   /** Fire-and-forget generation of the thumbnails lists use (480, 960); never throws. */
   prewarm(fileKey: string): void {
     for (const w of [480, 960] as const) {
-      this.ensureThumb(fileKey, w).catch(err =>
-        this.logger.warn(`Thumbnail ${w} for ${fileKey} failed: ${(err as Error).message}`),
+      this.ensureThumb(fileKey, w).catch((err) =>
+        this.logger.warn(
+          `Thumbnail ${w} for ${fileKey} failed: ${(err as Error).message}`,
+        ),
       );
     }
   }
 
-  private async generate(fileKey: string, key: string, width: number): Promise<void> {
+  private async generate(
+    fileKey: string,
+    key: string,
+    width: number,
+  ): Promise<void> {
     if (await this.storage.objectExists(key)) return;
-    if ((await this.storage.getObjectSize(fileKey)) > MAX_THUMB_SOURCE_BYTES) throw new ThumbSourceTooLargeError();
+    if ((await this.storage.getObjectSize(fileKey)) > MAX_THUMB_SOURCE_BYTES)
+      throw new ThumbSourceTooLargeError();
     const original = await this.storage.getObjectBuffer(fileKey);
     const thumb = await sharp(original)
       .rotate()

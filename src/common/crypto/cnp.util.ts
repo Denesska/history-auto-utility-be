@@ -27,15 +27,15 @@ const CNP_LENGTH = 13;
  * 0 is not assigned.
  */
 const CENTURY_BY_FIRST_DIGIT: Record<string, number[]> = {
-    '1': [1900],
-    '2': [1900],
-    '3': [1800],
-    '4': [1800],
-    '5': [2000],
-    '6': [2000],
-    '7': [1900, 2000],
-    '8': [1900, 2000],
-    '9': [1900, 2000],
+  '1': [1900],
+  '2': [1900],
+  '3': [1800],
+  '4': [1800],
+  '5': [2000],
+  '6': [2000],
+  '7': [1900, 2000],
+  '8': [1900, 2000],
+  '9': [1900, 2000],
 };
 
 /** Counties are 01-52 (41 judeţe, 6 Bucharest sectors, plus the codes added when sectors were
@@ -46,7 +46,14 @@ const FOREIGN_RESIDENT_COUNTY_CODE = 70;
 
 /** Discriminated reasons, so `isValidCnp` and `describeCnpProblem` share one implementation and
  *  can never disagree about whether a given CNP is acceptable. */
-type CnpProblem = 'empty' | 'length' | 'non_digits' | 'first_digit' | 'date' | 'county' | 'checksum';
+type CnpProblem =
+  | 'empty'
+  | 'length'
+  | 'non_digits'
+  | 'first_digit'
+  | 'date'
+  | 'county'
+  | 'checksum';
 
 /**
  * End-user facing, in Romanian, shown as a form warning next to the field.
@@ -56,13 +63,13 @@ type CnpProblem = 'empty' | 'length' | 'non_digits' | 'first_digit' | 'date' | '
  * the person and suggest checking the document.
  */
 const PROBLEM_MESSAGES: Record<CnpProblem, string> = {
-    empty: 'Completează CNP-ul.',
-    length: 'CNP-ul trebuie să aibă 13 cifre.',
-    non_digits: 'CNP-ul trebuie să conțină doar cifre.',
-    first_digit: 'CNP-ul nu începe cu o cifră validă. Mai verifică-l o dată.',
-    date: 'Data nașterii din CNP nu pare corectă. Verifică cifrele 2-7.',
-    county: 'Codul de județ din CNP nu pare corect. Verifică cifrele 8-9.',
-    checksum: 'CNP-ul pare să aibă o cifră greșită. Mai verifică-l o dată.',
+  empty: 'Completează CNP-ul.',
+  length: 'CNP-ul trebuie să aibă 13 cifre.',
+  non_digits: 'CNP-ul trebuie să conțină doar cifre.',
+  first_digit: 'CNP-ul nu începe cu o cifră validă. Mai verifică-l o dată.',
+  date: 'Data nașterii din CNP nu pare corectă. Verifică cifrele 2-7.',
+  county: 'Codul de județ din CNP nu pare corect. Verifică cifrele 8-9.',
+  checksum: 'CNP-ul pare să aibă o cifră greșită. Mai verifică-l o dată.',
 };
 
 /**
@@ -71,7 +78,7 @@ const PROBLEM_MESSAGES: Record<CnpProblem, string> = {
  * control digit.
  */
 export function isValidCnp(cnp: string): boolean {
-    return findProblem(cnp) === null;
+  return findProblem(cnp) === null;
 }
 
 /**
@@ -82,40 +89,46 @@ export function isValidCnp(cnp: string): boolean {
  * value also fails the checksum.
  */
 export function describeCnpProblem(cnp: string): string | null {
-    const problem = findProblem(cnp);
-    return problem === null ? null : PROBLEM_MESSAGES[problem];
+  const problem = findProblem(cnp);
+  return problem === null ? null : PROBLEM_MESSAGES[problem];
 }
 
 function findProblem(cnp: string): CnpProblem | null {
-    if (typeof cnp !== 'string') return 'empty';
+  if (typeof cnp !== 'string') return 'empty';
 
-    // Surrounding whitespace is a paste artefact, not a mistake worth reporting. Separators
-    // inside the number are not stripped: a CNP is never written in groups, so an interior
-    // space is a sign the value is something else entirely.
-    const value = cnp.trim();
+  // Surrounding whitespace is a paste artefact, not a mistake worth reporting. Separators
+  // inside the number are not stripped: a CNP is never written in groups, so an interior
+  // space is a sign the value is something else entirely.
+  const value = cnp.trim();
 
-    if (value.length === 0) return 'empty';
-    if (!/^\d+$/.test(value)) return 'non_digits';
-    if (value.length !== CNP_LENGTH) return 'length';
+  if (value.length === 0) return 'empty';
+  if (!/^\d+$/.test(value)) return 'non_digits';
+  if (value.length !== CNP_LENGTH) return 'length';
 
-    const centuries = CENTURY_BY_FIRST_DIGIT[value[0]];
-    if (!centuries) return 'first_digit';
+  const centuries = CENTURY_BY_FIRST_DIGIT[value[0]];
+  if (!centuries) return 'first_digit';
 
-    const yearInCentury = Number(value.slice(1, 3));
-    const month = Number(value.slice(3, 5));
-    const day = Number(value.slice(5, 7));
-    if (!centuries.some((century) => isRealPastDate(century + yearInCentury, month, day))) {
-        return 'date';
-    }
+  const yearInCentury = Number(value.slice(1, 3));
+  const month = Number(value.slice(3, 5));
+  const day = Number(value.slice(5, 7));
+  if (
+    !centuries.some((century) =>
+      isRealPastDate(century + yearInCentury, month, day),
+    )
+  ) {
+    return 'date';
+  }
 
-    const county = Number(value.slice(7, 9));
-    const countyValid =
-        (county >= MIN_COUNTY_CODE && county <= MAX_COUNTY_CODE) || county === FOREIGN_RESIDENT_COUNTY_CODE;
-    if (!countyValid) return 'county';
+  const county = Number(value.slice(7, 9));
+  const countyValid =
+    (county >= MIN_COUNTY_CODE && county <= MAX_COUNTY_CODE) ||
+    county === FOREIGN_RESIDENT_COUNTY_CODE;
+  if (!countyValid) return 'county';
 
-    if (computeControlDigit(value) !== Number(value[CNP_LENGTH - 1])) return 'checksum';
+  if (computeControlDigit(value) !== Number(value[CNP_LENGTH - 1]))
+    return 'checksum';
 
-    return null;
+  return null;
 }
 
 /**
@@ -124,12 +137,12 @@ function findProblem(cnp: string): CnpProblem | null {
  * control digit — except that a remainder of 10 maps to 1, because the field holds one digit.
  */
 function computeControlDigit(cnp: string): number {
-    let sum = 0;
-    for (let i = 0; i < CONTROL_KEY.length; i++) {
-        sum += Number(cnp[i]) * Number(CONTROL_KEY[i]);
-    }
-    const remainder = sum % 11;
-    return remainder === 10 ? 1 : remainder;
+  let sum = 0;
+  for (let i = 0; i < CONTROL_KEY.length; i++) {
+    sum += Number(cnp[i]) * Number(CONTROL_KEY[i]);
+  }
+  const remainder = sum % 11;
+  return remainder === 10 ? 1 : remainder;
 }
 
 /**
@@ -140,12 +153,14 @@ function computeControlDigit(cnp: string): number {
  * otherwise sail through.
  */
 function isRealPastDate(year: number, month: number, day: number): boolean {
-    if (month < 1 || month > 12) return false;
-    if (day < 1 || day > 31) return false;
+  if (month < 1 || month > 12) return false;
+  if (day < 1 || day > 31) return false;
 
-    const date = new Date(Date.UTC(year, month - 1, day));
-    const isRealCalendarDate =
-        date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const isRealCalendarDate =
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day;
 
-    return isRealCalendarDate && date.getTime() <= Date.now();
+  return isRealCalendarDate && date.getTime() <= Date.now();
 }

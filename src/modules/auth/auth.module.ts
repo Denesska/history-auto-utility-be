@@ -27,7 +27,15 @@ import { AppleStateService } from './apple/apple-state.service';
     }),
     ConfigModule,
   ],
-  providers: [AuthService, AuthSessionService, AppleAccountService, AppleStateService, GoogleStrategy, PrismaService, JwtStrategy],
+  providers: [
+    AuthService,
+    AuthSessionService,
+    AppleAccountService,
+    AppleStateService,
+    GoogleStrategy,
+    PrismaService,
+    JwtStrategy,
+  ],
   controllers: [AuthController, AppleAuthController],
   exports: [AuthService, JwtModule],
 })

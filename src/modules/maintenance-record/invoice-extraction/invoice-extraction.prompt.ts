@@ -1,45 +1,65 @@
 export type InvoiceLang = 'ro' | 'en' | 'ru';
 
-const LANG_NAMES: Record<InvoiceLang, string> = { ro: 'Romanian', en: 'English', ru: 'Russian' };
+const LANG_NAMES: Record<InvoiceLang, string> = {
+  ro: 'Romanian',
+  en: 'English',
+  ru: 'Russian',
+};
 
 /** Bump when the prompt changes in a way that should invalidate cached extraction results. */
 export const INVOICE_PROMPT_VERSION = 'v3';
 
 // Examples are given per target language so they do not bias the model toward Romanian.
 const TITLE_EXAMPLES: Record<InvoiceLang, string[]> = {
-    ro: ['Schimb ulei + filtre aer și habitaclu', 'Înlocuire plăcuțe frână față', 'Kit distribuție + pompă apă'],
-    en: ['Oil change + air and cabin filters', 'Front brake pads replacement', 'Timing kit + water pump'],
-    ru: ['Замена масла + воздушный и салонный фильтры', 'Замена передних тормозных колодок', 'Комплект ГРМ + водяной насос'],
+  ro: [
+    'Schimb ulei + filtre aer și habitaclu',
+    'Înlocuire plăcuțe frână față',
+    'Kit distribuție + pompă apă',
+  ],
+  en: [
+    'Oil change + air and cabin filters',
+    'Front brake pads replacement',
+    'Timing kit + water pump',
+  ],
+  ru: [
+    'Замена масла + воздушный и салонный фильтры',
+    'Замена передних тормозных колодок',
+    'Комплект ГРМ + водяной насос',
+  ],
 };
 const NOTES_EXAMPLES: Record<InvoiceLang, string> = {
-    ro: 'Schimbat ulei motor 5W-30 (4,5 l) și filtrele de ulei, aer și habitaclu. Verificare generală.',
-    en: 'Changed engine oil 5W-30 (4.5 l) and the oil, air and cabin filters. General check.',
-    ru: 'Заменено моторное масло 5W-30 (4,5 л) и масляный, воздушный и салонный фильтры. Общая проверка.',
+  ro: 'Schimbat ulei motor 5W-30 (4,5 l) și filtrele de ulei, aer și habitaclu. Verificare generală.',
+  en: 'Changed engine oil 5W-30 (4.5 l) and the oil, air and cabin filters. General check.',
+  ru: 'Заменено моторное масло 5W-30 (4,5 л) и масляный, воздушный и салонный фильтры. Общая проверка.',
 };
 
 /** System instruction carrying the output-language rule (also repeated at the top of the prompt). */
 export function buildInvoiceSystemInstruction(lang: InvoiceLang): string {
-    return `You are an invoice data extractor. Write ALL free text you generate (title, notes and any other generated, non-copied text) in ${LANG_NAMES[lang]}, even when the documents are in another language. Only copy text verbatim from the documents where explicitly instructed (e.g. part names in "lines").`;
+  return `You are an invoice data extractor. Write ALL free text you generate (title, notes and any other generated, non-copied text) in ${LANG_NAMES[lang]}, even when the documents are in another language. Only copy text verbatim from the documents where explicitly instructed (e.g. part names in "lines").`;
 }
 
 export interface InvoicePromptCar {
-    make: string;
-    model: string;
-    year: number | null;
-    fuel_type: string | null;
-    mileage: number | null;
-    transmission?: string | null;
-    drivetrain?: string | null;
+  make: string;
+  model: string;
+  year: number | null;
+  fuel_type: string | null;
+  mileage: number | null;
+  transmission?: string | null;
+  drivetrain?: string | null;
 }
 
-export function buildInvoicePrompt(lang: InvoiceLang, fileCount: number, car: InvoicePromptCar | null): string {
-    const carLine = car
-        ? `Vehicle context: ${car.make} ${car.model}${car.year ? ` (${car.year})` : ''}${car.fuel_type ? `, fuel ${car.fuel_type}` : ''}${car.transmission ? `, transmission ${car.transmission}` : ''}${car.drivetrain ? `, drivetrain ${car.drivetrain}` : ''}${car.mileage != null ? `, last known mileage ${car.mileage} km` : ''}.`
-        : 'No vehicle context was provided.';
+export function buildInvoicePrompt(
+  lang: InvoiceLang,
+  fileCount: number,
+  car: InvoicePromptCar | null,
+): string {
+  const carLine = car
+    ? `Vehicle context: ${car.make} ${car.model}${car.year ? ` (${car.year})` : ''}${car.fuel_type ? `, fuel ${car.fuel_type}` : ''}${car.transmission ? `, transmission ${car.transmission}` : ''}${car.drivetrain ? `, drivetrain ${car.drivetrain}` : ''}${car.mileage != null ? `, last known mileage ${car.mileage} km` : ''}.`
+    : 'No vehicle context was provided.';
 
-    const titleExamples = TITLE_EXAMPLES[lang].map((e) => `"${e}"`).join(', ');
+  const titleExamples = TITLE_EXAMPLES[lang].map((e) => `"${e}"`).join(', ');
 
-    return `OUTPUT LANGUAGE RULE (most important): ALL free text you generate (title, notes and any other generated, non-copied text) MUST be written in ${LANG_NAMES[lang]}, even when the documents are in another language. Do not use any other language for it.
+  return `OUTPUT LANGUAGE RULE (most important): ALL free text you generate (title, notes and any other generated, non-copied text) MUST be written in ${LANG_NAMES[lang]}, even when the documents are in another language. Do not use any other language for it.
 
 You extract data from ${fileCount} attached file(s) (photos or PDFs, in the order given, 0-based index) that all belong to ONE vehicle maintenance/repair intervention. Documents are mostly Romanian (also Moldovan/Russian, sometimes English): facturi, bonuri fiscale, devize / fise de lucru / comenzi de lucru from a service workshop, parts invoices from a shop.
 ${carLine}

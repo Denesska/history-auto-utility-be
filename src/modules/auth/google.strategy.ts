@@ -36,10 +36,18 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     });
 
     // An account first created through Sign in with Apple has no Google id yet; the update below fills the rest.
-    if (!user && (await this.adoptAppleAccount(googleId, email, emails[0].verified))) {
+    if (
+      !user &&
+      (await this.adoptAppleAccount(googleId, email, emails[0].verified))
+    ) {
       user = await this.prisma.user.update({
         where: { google_id: googleId },
-        data: { first_name: name.givenName, last_name: name.familyName, picture: photos[0].value, refresh_token: refreshToken },
+        data: {
+          first_name: name.givenName,
+          last_name: name.familyName,
+          picture: photos[0].value,
+          refresh_token: refreshToken,
+        },
       });
     } else if (!user) {
       user = await this.prisma.user.create({
@@ -72,14 +80,25 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
    * email Google has verified becomes a Google account and keeps `apple_sub`, so both sign-ins work.
    * Its `google_id` changes, which ends the sessions it already had.
    */
-  private async adoptAppleAccount(googleId: string, email: string, verified: unknown): Promise<boolean> {
+  private async adoptAppleAccount(
+    googleId: string,
+    email: string,
+    verified: unknown,
+  ): Promise<boolean> {
     if (verified !== true && verified !== 'true') return false;
     const matches = await this.prisma.user.findMany({
-      where: { email: { equals: email, mode: 'insensitive' }, google_id: { startsWith: APPLE_ACCOUNT_PREFIX }, disabled_at: null },
+      where: {
+        email: { equals: email, mode: 'insensitive' },
+        google_id: { startsWith: APPLE_ACCOUNT_PREFIX },
+        disabled_at: null,
+      },
       take: 2,
     });
     if (matches.length !== 1) return false;
-    await this.prisma.user.update({ where: { id: matches[0].id }, data: { google_id: googleId, email } });
+    await this.prisma.user.update({
+      where: { id: matches[0].id },
+      data: { google_id: googleId, email },
+    });
     return true;
   }
 }

@@ -1,4 +1,9 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 
 /**
@@ -14,7 +19,10 @@ export class AdminGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const userId = context.switchToHttp().getRequest().user?.id;
     if (typeof userId !== 'number') throw new ForbiddenException();
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { is_admin: true } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { is_admin: true },
+    });
     if (!user?.is_admin) throw new ForbiddenException();
     return true;
   }

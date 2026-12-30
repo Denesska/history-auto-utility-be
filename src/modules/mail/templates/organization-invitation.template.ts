@@ -10,14 +10,21 @@ export interface OrganizationInvitationData {
 
 const ROLE_LABELS: Record<string, Record<MailLang, string>> = {
   SUPER_ADMIN: { ro: 'Director', en: 'Director', ru: 'Директор' },
-  FLEET_ADMIN: { ro: 'Fleet admin', en: 'Fleet admin', ru: 'Администратор автопарка' },
+  FLEET_ADMIN: {
+    ro: 'Fleet admin',
+    en: 'Fleet admin',
+    ru: 'Администратор автопарка',
+  },
   MANAGER: { ro: 'Manager', en: 'Manager', ru: 'Менеджер' },
   DRIVER: { ro: 'Șofer', en: 'Driver', ru: 'Водитель' },
   FINANCE: { ro: 'Finance', en: 'Finance', ru: 'Финансы' },
 };
 
 /** The invited email already has a HAU App account — this is a notification + instructions to accept. */
-export function organizationInvitationExistingUserEmail(lang: MailLang, data: OrganizationInvitationData): RenderedEmail {
+export function organizationInvitationExistingUserEmail(
+  lang: MailLang,
+  data: OrganizationInvitationData,
+): RenderedEmail {
   const roleLabel = ROLE_LABELS[data.role]?.[lang] ?? data.role;
 
   if (lang === 'ru') {

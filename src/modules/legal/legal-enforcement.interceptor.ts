@@ -1,7 +1,16 @@
-import { CallHandler, ExecutionContext, ForbiddenException, Injectable, NestInterceptor } from '@nestjs/common';
+import {
+  CallHandler,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
+  NestInterceptor,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Observable } from 'rxjs';
-import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from './legal-versions';
+import {
+  CURRENT_PRIVACY_VERSION,
+  CURRENT_TERMS_VERSION,
+} from './legal-versions';
 import { SKIP_LEGAL_CONSENT_METADATA_KEY } from './skip-legal-consent.decorator';
 
 /**
@@ -30,17 +39,21 @@ export class LegalEnforcementInterceptor implements NestInterceptor {
     const req = context.switchToHttp().getRequest();
     if (!req.user) return next.handle();
 
-    const skip = this.reflector.getAllAndOverride<boolean | undefined>(SKIP_LEGAL_CONSENT_METADATA_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    const skip = this.reflector.getAllAndOverride<boolean | undefined>(
+      SKIP_LEGAL_CONSENT_METADATA_KEY,
+      [context.getHandler(), context.getClass()],
+    );
     if (skip) return next.handle();
 
     const needsAcceptance =
-      req.user.terms_accepted_version !== CURRENT_TERMS_VERSION || req.user.privacy_accepted_version !== CURRENT_PRIVACY_VERSION;
+      req.user.terms_accepted_version !== CURRENT_TERMS_VERSION ||
+      req.user.privacy_accepted_version !== CURRENT_PRIVACY_VERSION;
 
     if (needsAcceptance) {
-      throw new ForbiddenException({ code: 'LEGAL_ACCEPTANCE_REQUIRED', message: 'You must accept the current terms and privacy policy first' });
+      throw new ForbiddenException({
+        code: 'LEGAL_ACCEPTANCE_REQUIRED',
+        message: 'You must accept the current terms and privacy policy first',
+      });
     }
 
     return next.handle();

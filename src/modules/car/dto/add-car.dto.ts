@@ -1,4 +1,14 @@
-import { IsInt, IsNumber, Min, Max, IsOptional, IsString, IsEnum, IsDateString, IsIn } from 'class-validator';
+import {
+  IsInt,
+  IsNumber,
+  Min,
+  Max,
+  IsOptional,
+  IsString,
+  IsEnum,
+  IsDateString,
+  IsIn,
+} from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { DrivetrainType, FuelType, TransmissionType } from '@prisma/client';
@@ -50,9 +60,16 @@ export class AddCarDto {
   @IsOptional()
   readonly fuel_type?: FuelType;
 
-  @ApiProperty({ example: 18.8, required: false, nullable: true, description: 'Usable (net) battery capacity in kWh (EV / plug-in hybrid)' })
+  @ApiProperty({
+    example: 18.8,
+    required: false,
+    nullable: true,
+    description: 'Usable (net) battery capacity in kWh (EV / plug-in hybrid)',
+  })
   // multipart/form-data can only carry strings: '' / 'null' means "clear the value".
-  @Transform(({ value }) => (value === '' || value === 'null' || value === null ? null : Number(value)))
+  @Transform(({ value }) =>
+    value === '' || value === 'null' || value === null ? null : Number(value),
+  )
   @IsNumber()
   @Min(1)
   @Max(300)
@@ -64,12 +81,25 @@ export class AddCarDto {
   @IsOptional()
   readonly transmission?: TransmissionType;
 
-  @ApiProperty({ example: 'FRONT', enum: DrivetrainType, enumName: 'DrivetrainType', required: false, nullable: true })
+  @ApiProperty({
+    example: 'FRONT',
+    enum: DrivetrainType,
+    enumName: 'DrivetrainType',
+    required: false,
+    nullable: true,
+  })
   @IsEnum(DrivetrainType)
   @IsOptional()
   readonly drivetrain?: DrivetrainType | null;
 
-  @ApiProperty({ example: '5W-30', enum: OIL_VISCOSITIES, required: false, nullable: true, description: 'Engine oil viscosity grade; sets the engine-oil change interval in the Plan' })
+  @ApiProperty({
+    example: '5W-30',
+    enum: OIL_VISCOSITIES,
+    required: false,
+    nullable: true,
+    description:
+      'Engine oil viscosity grade; sets the engine-oil change interval in the Plan',
+  })
   @IsIn(OIL_VISCOSITIES)
   @IsOptional()
   readonly engine_oil_viscosity?: string | null;
@@ -90,7 +120,12 @@ export class AddCarDto {
   @IsOptional()
   readonly current_mileage?: number;
 
-  @ApiProperty({ example: 184200, required: false, description: 'Owner-reported odometer reading, updated over time from the car hub.' })
+  @ApiProperty({
+    example: 184200,
+    required: false,
+    description:
+      'Owner-reported odometer reading, updated over time from the car hub.',
+  })
   @Type(() => Number)
   @IsInt()
   @IsOptional()

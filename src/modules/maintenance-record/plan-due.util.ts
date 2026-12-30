@@ -7,7 +7,8 @@ import { getPlanItemDefinitions, PlanItemCarInfo } from './plan-item.catalog';
  * reminder job and the UI agree on what is "due". Pure: no DB, no clock (`now` is passed in).
  */
 
-export type PlanMultiplierProfile = 'normal' | 'intensive' | 'occasional' | 'custom';
+export type PlanMultiplierProfile =
+  'normal' | 'intensive' | 'occasional' | 'custom';
 
 export const PROFILE_MULTIPLIER: Record<PlanMultiplierProfile, number> = {
   normal: 1,
@@ -76,45 +77,84 @@ export function computePlanDueItems(input: {
   profile?: PlanMultiplierProfile;
   now: Date;
 }): PlanDueItem[] {
-  const { car, odometer, records, settings = [], profile = 'normal', now } = input;
+  const {
+    car,
+    odometer,
+    records,
+    settings = [],
+    profile = 'normal',
+    now,
+  } = input;
   const multiplier = PROFILE_MULTIPLIER[profile];
-  const oilRecords = records.filter(r => r.plan_items.includes('ENGINE_OIL'));
+  const oilRecords = records.filter((r) => r.plan_items.includes('ENGINE_OIL'));
   const items: PlanDueItem[] = [];
 
   for (const def of getPlanItemDefinitions(car)) {
-    const setting = settings.find(s => s.item === def.key);
+    const setting = settings.find((s) => s.item === def.key);
     if (!(setting ? setting.tracked : def.trackedByDefault)) continue;
 
     // Only the default km interval scales with the usage profile; a typed-in one is authoritative.
-    const intervalKm = setting?.custom_interval_km != null
-      ? setting.custom_interval_km
-      : def.km != null ? Math.round(def.km * multiplier) : null;
+    const intervalKm =
+      setting?.custom_interval_km != null
+        ? setting.custom_interval_km
+        : def.km != null
+          ? Math.round(def.km * multiplier)
+          : null;
     const intervalMonths = setting?.custom_interval_months ?? def.months;
-    const intervalOilChanges = setting?.custom_interval_oil_changes ?? def.oilChanges;
-    if (intervalKm == null && intervalMonths == null && intervalOilChanges == null) continue;
+    const intervalOilChanges =
+      setting?.custom_interval_oil_changes ?? def.oilChanges;
+    if (
+      intervalKm == null &&
+      intervalMonths == null &&
+      intervalOilChanges == null
+    )
+      continue;
 
-    const last = records.filter(r => r.plan_items.includes(def.key)).sort(byRecency)[0];
+    const last = records
+      .filter((r) => r.plan_items.includes(def.key))
+      .sort(byRecency)[0];
     if (!last) continue;
 
-    const kmProgress = (intervalKm != null && odometer != null && last.mileage != null)
-      ? (odometer - last.mileage) / intervalKm
-      : null;
+    const kmProgress =
+      intervalKm != null && odometer != null && last.mileage != null
+        ? (odometer - last.mileage) / intervalKm
+        : null;
 
-    const nextDueDate = intervalMonths != null ? addMonths(last.service_date, intervalMonths) : null;
-    const dateProgress = (intervalMonths != null && nextDueDate != null)
-      ? (now.getTime() - last.service_date.getTime()) / (nextDueDate.getTime() - last.service_date.getTime())
-      : null;
+    const nextDueDate =
+      intervalMonths != null
+        ? addMonths(last.service_date, intervalMonths)
+        : null;
+    const dateProgress =
+      intervalMonths != null && nextDueDate != null
+        ? (now.getTime() - last.service_date.getTime()) /
+          (nextDueDate.getTime() - last.service_date.getTime())
+        : null;
 
-    const oilChangesSince = intervalOilChanges != null
-      ? oilRecords.filter(r => r.service_date.getTime() > last.service_date.getTime()).length
-      : null;
-    const oilProgress = (intervalOilChanges != null && oilChangesSince != null) ? oilChangesSince / intervalOilChanges : null;
+    const oilChangesSince =
+      intervalOilChanges != null
+        ? oilRecords.filter(
+            (r) => r.service_date.getTime() > last.service_date.getTime(),
+          ).length
+        : null;
+    const oilProgress =
+      intervalOilChanges != null && oilChangesSince != null
+        ? oilChangesSince / intervalOilChanges
+        : null;
 
-    const progress = Math.max(kmProgress ?? -Infinity, dateProgress ?? -Infinity, oilProgress ?? -Infinity);
+    const progress = Math.max(
+      kmProgress ?? -Infinity,
+      dateProgress ?? -Infinity,
+      oilProgress ?? -Infinity,
+    );
     if (progress === -Infinity) continue;
-    const progressPercent = Math.min(100, Math.max(0, Math.round(progress * 100)));
-    const kmRemaining = kmProgress != null ? intervalKm! - (odometer! - last.mileage!) : null;
-    const oilChangesRemaining = oilChangesSince != null ? intervalOilChanges! - oilChangesSince : null;
+    const progressPercent = Math.min(
+      100,
+      Math.max(0, Math.round(progress * 100)),
+    );
+    const kmRemaining =
+      kmProgress != null ? intervalKm! - (odometer! - last.mileage!) : null;
+    const oilChangesRemaining =
+      oilChangesSince != null ? intervalOilChanges! - oilChangesSince : null;
 
     items.push({
       item: def.key,
@@ -127,7 +167,12 @@ export function computePlanDueItems(input: {
       oilChangesRemaining,
       nextDueDate,
       progressPercent,
-      state: progressPercent >= 100 ? 'overdue' : progressPercent >= 80 ? 'warning' : 'ok',
+      state:
+        progressPercent >= 100
+          ? 'overdue'
+          : progressPercent >= 80
+            ? 'warning'
+            : 'ok',
     });
   }
   return items;
@@ -143,14 +188,20 @@ export const SOON_KM = 1000;
  * SOON: not yet due and the date is within 14 days, at most 1000 km are left, or exactly 1 engine-oil
  * change remains; DUE: the bar is full (date, km or oil changes reached); null otherwise. `daysToDue` = whole calendar days from today to nextDueDate.
  */
-export function decideStage(item: PlanDueItem, daysToDue: number | null): { stage: DueStage; soonBy?: 'date' | 'km' | 'oil' | 'both' } | null {
+export function decideStage(
+  item: PlanDueItem,
+  daysToDue: number | null,
+): { stage: DueStage; soonBy?: 'date' | 'km' | 'oil' | 'both' } | null {
   if (item.state === 'overdue') return { stage: 'DUE' };
   const byDate = daysToDue != null && daysToDue <= SOON_DAYS;
   const byKm = item.kmRemaining != null && item.kmRemaining <= SOON_KM;
   const byOil = item.oilChangesRemaining === 1;
   if (!byDate && !byKm && !byOil) return null;
   const kinds = [byDate, byKm, byOil].filter(Boolean).length;
-  return { stage: 'SOON', soonBy: kinds > 1 ? 'both' : byDate ? 'date' : byKm ? 'km' : 'oil' };
+  return {
+    stage: 'SOON',
+    soonBy: kinds > 1 ? 'both' : byDate ? 'date' : byKm ? 'km' : 'oil',
+  };
 }
 
 /** After becoming due, OVERDUE repeats every 30 days, at most 3 times (+30, +60, +90); then silence until a new record. */
@@ -164,7 +215,10 @@ export const MAX_OVERDUE_STEPS = 3;
  * - 30-day step n (1..3): OVERDUE:n, so an item first seen 40 days late gets one OVERDUE, not DUE;
  * - beyond the 3rd step: nothing (stay silent until a newer record starts a new cycle).
  */
-export function decideDueAction(daysPastDue: number, hasDueRow: boolean): { stage: 'DUE' } | { stage: 'OVERDUE'; step: number } | null {
+export function decideDueAction(
+  daysPastDue: number,
+  hasDueRow: boolean,
+): { stage: 'DUE' } | { stage: 'OVERDUE'; step: number } | null {
   const step = Math.floor(daysPastDue / OVERDUE_STEP_DAYS);
   if (step === 0) return hasDueRow ? null : { stage: 'DUE' };
   if (step > MAX_OVERDUE_STEPS) return null;

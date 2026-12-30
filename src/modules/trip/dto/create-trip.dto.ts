@@ -1,4 +1,15 @@
-import { IsDateString, IsInt, IsNumber, IsOptional, IsString, Length, Matches, MaxLength, Min, MinLength } from 'class-validator';
+import {
+  IsDateString,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -30,17 +41,25 @@ export class CreateTripDto {
   readonly end_date?: string;
 
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
   @IsString()
   @Length(3, 3)
   @Matches(/^[A-Z]{3}$/)
-  @ApiPropertyOptional({ example: 'RON', description: 'Report currency of the trip (default RON).' })
+  @ApiPropertyOptional({
+    example: 'RON',
+    description: 'Report currency of the trip (default RON).',
+  })
   readonly currency?: string;
 
   @IsOptional()
   @IsNumber()
   @Min(0)
-  @ApiPropertyOptional({ example: 5000, description: 'Budget in the trip currency.' })
+  @ApiPropertyOptional({
+    example: 5000,
+    description: 'Budget in the trip currency.',
+  })
   readonly budget?: number;
 
   @IsOptional()

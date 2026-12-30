@@ -8,7 +8,9 @@ const INCLUDE = {
   entries: { select: { date: true }, orderBy: { date: 'desc' } },
 } satisfies Prisma.BlogSeriesInclude;
 
-type SeriesWithEntries = Prisma.BlogSeriesGetPayload<{ include: typeof INCLUDE }>;
+type SeriesWithEntries = Prisma.BlogSeriesGetPayload<{
+  include: typeof INCLUDE;
+}>;
 
 @Injectable()
 export class BlogSeriesService {
@@ -23,10 +25,13 @@ export class BlogSeriesService {
       include: INCLUDE,
       orderBy: { updated_at: 'desc' },
     });
-    return rows.map(r => this.toDto(r));
+    return rows.map((r) => this.toDto(r));
   }
 
-  async create(userId: number, dto: CreateBlogSeriesDto): Promise<BlogSeriesDto> {
+  async create(
+    userId: number,
+    dto: CreateBlogSeriesDto,
+  ): Promise<BlogSeriesDto> {
     await this.access.assertCarAccess(dto.car_id, userId);
     const row = await this.prisma.blogSeries.create({
       data: { user_id: userId, car_id: dto.car_id, title: dto.title },
@@ -35,9 +40,19 @@ export class BlogSeriesService {
     return this.toDto(row);
   }
 
-  async rename(id: number, userId: number, title: string): Promise<BlogSeriesDto> {
+  async rename(
+    id: number,
+    userId: number,
+    title: string,
+  ): Promise<BlogSeriesDto> {
     await this.access.assertSeries(id, userId);
-    return this.toDto(await this.prisma.blogSeries.update({ where: { id }, data: { title }, include: INCLUDE }));
+    return this.toDto(
+      await this.prisma.blogSeries.update({
+        where: { id },
+        data: { title },
+        include: INCLUDE,
+      }),
+    );
   }
 
   /** The entries stay; they just stop being part of a series. */

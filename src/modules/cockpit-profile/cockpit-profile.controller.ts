@@ -26,7 +26,10 @@ export class CockpitProfileController {
   @Put(':slug')
   @ApiOperation({ summary: 'Store the car profile on this channel' })
   @ApiResponse({ status: 200, type: CockpitProfileDto })
-  @ApiResponse({ status: 409, description: 'The stored profile has a higher revision' })
+  @ApiResponse({
+    status: 409,
+    description: 'The stored profile has a higher revision',
+  })
   async put(
     @Param('slug') slug: string,
     @Body() body: PutProfileDto,

@@ -38,7 +38,9 @@ export class NotificationsService {
         try {
           await this.pushService.sendToUser(userId, notification);
         } catch (error) {
-          this.logger.error(`Push failed for notification ${notification.id}: ${(error as Error).message}`);
+          this.logger.error(
+            `Push failed for notification ${notification.id}: ${(error as Error).message}`,
+          );
         }
       } else {
         await this.pushService.sendToUser(userId, notification);
@@ -65,7 +67,9 @@ export class NotificationsService {
    * - AI_QUOTA_BLOCKED: app-admin only, account-level — visible in any context.
    * Outside an HTTP request (no context) nothing is filtered.
    */
-  private async filterForContext<T extends { type: NotificationType; data: unknown }>(rows: T[]): Promise<T[]> {
+  private async filterForContext<
+    T extends { type: NotificationType; data: unknown },
+  >(rows: T[]): Promise<T[]> {
     const ctx = getRequestSessionContext();
     if (!ctx) return rows;
 
@@ -80,13 +84,23 @@ export class NotificationsService {
       return typeof id === 'number' ? id : null;
     };
 
-    const carIds = [...new Set(rows.filter(r => carBound.includes(r.type)).map(carIdOf).filter((id): id is number => id !== null))];
+    const carIds = [
+      ...new Set(
+        rows
+          .filter((r) => carBound.includes(r.type))
+          .map(carIdOf)
+          .filter((id): id is number => id !== null),
+      ),
+    ];
     const cars = carIds.length
-      ? await this.prisma.car.findMany({ where: { id: { in: carIds } }, select: { id: true, organization_id: true } })
+      ? await this.prisma.car.findMany({
+          where: { id: { in: carIds } },
+          select: { id: true, organization_id: true },
+        })
       : [];
-    const orgByCar = new Map(cars.map(c => [c.id, c.organization_id]));
+    const orgByCar = new Map(cars.map((c) => [c.id, c.organization_id]));
 
-    return rows.filter(r => {
+    return rows.filter((r) => {
       if (
         r.type === NotificationType.BUSINESS_ACCESS_REQUESTED ||
         r.type === NotificationType.BUSINESS_ACCESS_APPROVED ||
@@ -95,19 +109,27 @@ export class NotificationsService {
       ) {
         return true;
       }
-      if (r.type === NotificationType.ORG_INVITED || r.type === NotificationType.ORG_INVITE_ACCEPTED) {
+      if (
+        r.type === NotificationType.ORG_INVITED ||
+        r.type === NotificationType.ORG_INVITE_ACCEPTED
+      ) {
         return ctx.type === 'business';
       }
       if (carBound.includes(r.type)) {
         const carId = carIdOf(r);
-        const carOrg = carId !== null ? orgByCar.get(carId) ?? null : null;
-        return ctx.type === 'business' ? carOrg !== null && carOrg === ctx.orgId : carOrg === null;
+        const carOrg = carId !== null ? (orgByCar.get(carId) ?? null) : null;
+        return ctx.type === 'business'
+          ? carOrg !== null && carOrg === ctx.orgId
+          : carOrg === null;
       }
       return ctx.type === 'personal';
     });
   }
 
-  async findForUser(userId: number, unreadOnly = false): Promise<Notification[]> {
+  async findForUser(
+    userId: number,
+    unreadOnly = false,
+  ): Promise<Notification[]> {
     const rows = await this.prisma.notification.findMany({
       where: { user_id: userId, ...(unreadOnly ? { read_at: null } : {}) },
       orderBy: { created_at: 'desc' },
@@ -125,7 +147,9 @@ export class NotificationsService {
   }
 
   async markAsRead(userId: number, id: number): Promise<Notification> {
-    const notification = await this.prisma.notification.findUnique({ where: { id } });
+    const notification = await this.prisma.notification.findUnique({
+      where: { id },
+    });
     if (!notification || notification.user_id !== userId) {
       throw new NotFoundException('Notification not found');
     }
@@ -145,7 +169,9 @@ export class NotificationsService {
   }
 
   async delete(userId: number, id: number): Promise<void> {
-    const notification = await this.prisma.notification.findUnique({ where: { id } });
+    const notification = await this.prisma.notification.findUnique({
+      where: { id },
+    });
     if (!notification || notification.user_id !== userId) {
       throw new NotFoundException('Notification not found');
     }
