@@ -57,8 +57,9 @@ const FEATURES: FeatureDef[] = [
   { key: 'cars', from: '"Car" t', user: 't.user_id' },
   {
     key: 'documents',
-    from: '"Document" t JOIN "Car" k ON k.id = t.car_id',
-    user: 'k.user_id',
+    // A document without a car (type OTHER) carries its own user_id.
+    from: '"Document" t LEFT JOIN "Car" k ON k.id = t.car_id',
+    user: 'COALESCE(k.user_id, t.user_id)',
   },
   {
     key: 'maintenance',
@@ -350,7 +351,7 @@ export class AdminService {
       WITH c AS (
         SELECT u.id,
           (SELECT COUNT(*) FROM "Car" k WHERE k.user_id = u.id) AS cars,
-          (SELECT COUNT(*) FROM "Document" d JOIN "Car" k ON k.id = d.car_id WHERE k.user_id = u.id)
+          (SELECT COUNT(*) FROM "Document" d LEFT JOIN "Car" k ON k.id = d.car_id WHERE COALESCE(k.user_id, d.user_id) = u.id)
             + (SELECT COUNT(*) FROM "MaintenanceRecord" m JOIN "Car" k ON k.id = m.car_id WHERE k.user_id = u.id) AS records,
           EXISTS (SELECT 1 FROM "CarUserAccess" a WHERE a.invited_by_user_id = u.id) AS shared
         FROM "User" u WHERE ${inRange('u.created_at')}
@@ -496,7 +497,7 @@ export class AdminService {
         u.last_active_at AS "lastActiveAt",
         (SELECT COUNT(*)::int FROM "Car" k WHERE k.user_id = u.id) AS cars,
         (SELECT COUNT(*)::int FROM "CarUserAccess" a WHERE a.user_id = u.id AND a.accepted_at IS NOT NULL) AS "sharedWithMe",
-        (SELECT COUNT(*)::int FROM "Document" d JOIN "Car" k ON k.id = d.car_id WHERE k.user_id = u.id) AS documents,
+        (SELECT COUNT(*)::int FROM "Document" d LEFT JOIN "Car" k ON k.id = d.car_id WHERE COALESCE(k.user_id, d.user_id) = u.id) AS documents,
         (SELECT COUNT(*)::int FROM "MaintenanceRecord" m JOIN "Car" k ON k.id = m.car_id WHERE k.user_id = u.id) AS maintenance,
         (SELECT COUNT(*)::int FROM "CarNote" n JOIN "Car" k ON k.id = n.car_id WHERE k.user_id = u.id) AS notes,
         (SELECT COUNT(*)::int FROM "BlogEntry" b WHERE b.user_id = u.id) AS "blogEntries",

@@ -1,6 +1,12 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Document } from '@prisma/client';
+import { Document, Prisma } from '@prisma/client';
 import { DocumentDto } from './dto/document.dto';
 import { DocumentFileLinkDto } from './dto/document-file-link.dto';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -12,6 +18,15 @@ import { UpdateDocumentDto } from './dto/update-document.dto';
 import { ExchangeRateService } from '../exchange-rate/exchange-rate.service';
 import { CarAccessService } from '../car-access/car-access.service';
 import { SupplierService } from '../supplier/supplier.service';
+import {
+  assertOtherFile,
+  isAttachmentOnly,
+  MAX_OTHER_SIZE,
+  OTHER_DOCUMENT_TYPE,
+  tooLargeForOther,
+} from '../upload/document-upload.rules';
+import { canAccessCarlessDocument, isBusinessSession } from './document-access';
+import { assertOtherDocumentLimit } from './other-document-limit';
 
 /** The four columns that record a document price's RON equivalent. */
 type PriceConversion = Pick<
@@ -58,7 +73,10 @@ export class DocumentService {
     data: CreateDocumentDto,
     userId: number,
   ): Promise<DocumentDto> {
-    await this.carAccess.assertHasAccess(data.car_id, userId);
+    const carId = data.car_id ?? null;
+    if (carId == null) assertMayBeCarless(data.document_type);
+    else await this.carAccess.assertHasAccess(carId, userId);
+    const named = otherFields(data.document_type, data.title, data.notes);
     const supplierId =
       (await this.supplierService.resolveLinkedSupplierId(
         data.supplier_id,
@@ -70,10 +88,12 @@ export class DocumentService {
       data.exchange_rate ?? null,
       data.issue_date ? new Date(data.issue_date) : null,
     );
-    const document = await this.prisma.document.create({
+    const row = {
       data: {
         document_type: data.document_type,
-        car_id: data.car_id,
+        car_id: carId,
+        user_id: carId == null ? userId : null,
+        ...named,
         issue_date: data.issue_date ? new Date(data.issue_date) : null,
         expiry_date: data.expiry_date ? new Date(data.expiry_date) : null,
         provider: data.provider ?? null,
@@ -90,14 +110,21 @@ export class DocumentService {
         supplier_id: supplierId,
         ...conversion,
       },
-    });
+    };
+    const document =
+      data.document_type === OTHER_DOCUMENT_TYPE
+        ? await this.prisma.$transaction(async (tx) => {
+            await assertOtherDocumentLimit(tx, { carId, userId });
+            return tx.document.create(row);
+          })
+        : await this.prisma.document.create(row);
     return await this.toDocumentDto(document);
   }
 
   async getDocument(id: number, userId: number): Promise<DocumentDto | null> {
     const document = await this.prisma.document.findUnique({ where: { id } });
     if (!document) return null;
-    await this.assertAccessOrNotFound(document.car_id, userId);
+    await this.assertDocumentAccess(document, userId);
     return await this.toDocumentDto(document);
   }
 
@@ -108,20 +135,44 @@ export class DocumentService {
   ): Promise<DocumentDto> {
     const existing = await this.prisma.document.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Document not found');
-    await this.assertAccessOrNotFound(existing.car_id, userId);
+    await this.assertDocumentAccess(existing, userId);
+    const carId = data.car_id !== undefined ? data.car_id : existing.car_id;
+    const type = data.document_type ?? existing.document_type;
+    const carChanged = carId !== existing.car_id;
+    if (carId == null) assertMayBeCarless(type);
+    if (carChanged) {
+      if (carId == null) await this.assertOwnsCar(existing.car_id!, userId);
+      else await this.carAccess.assertHasAccess(carId, userId);
+    }
     const supplierId = await this.supplierService.resolveLinkedSupplierId(
       data.supplier_id,
       userId,
     );
 
+    const named = otherFields(
+      type,
+      data.title !== undefined ? data.title : existing.title,
+      data.notes !== undefined ? data.notes : existing.notes,
+    );
+    // Turning a document into OTHER must not keep a file OTHER would have refused for its size.
+    if (
+      type === OTHER_DOCUMENT_TYPE &&
+      existing.document_type !== OTHER_DOCUMENT_TYPE &&
+      (existing.file_size ?? 0) > MAX_OTHER_SIZE
+    ) {
+      throw tooLargeForOther();
+    }
+
     const conversion = await this.recomputeConversionForUpdate(id, data);
-    const document = await this.prisma.document.update({
+    const changes = {
       where: { id },
       data: {
         ...(data.document_type !== undefined && {
           document_type: data.document_type,
         }),
         ...(data.car_id !== undefined && { car_id: data.car_id }),
+        ...(carChanged && { user_id: carId == null ? userId : null }),
+        ...named,
         ...(data.issue_date !== undefined && {
           issue_date: data.issue_date ? new Date(data.issue_date) : null,
         }),
@@ -150,14 +201,28 @@ export class DocumentService {
         ...(supplierId !== undefined && { supplier_id: supplierId }),
         ...conversion,
       },
-    });
+    };
+    // An OTHER document arriving on another car (or without one) counts against that limit.
+    const changesBucket =
+      type === OTHER_DOCUMENT_TYPE &&
+      (carChanged || existing.document_type !== OTHER_DOCUMENT_TYPE);
+    const document =
+      changesBucket || carChanged
+        ? await this.prisma.$transaction(async (tx) => {
+            if (changesBucket)
+              await assertOtherDocumentLimit(tx, { carId, userId }, id);
+            if (carChanged)
+              await moveReminderRows(tx, id, existing.car_id, carId, userId);
+            return tx.document.update(changes);
+          })
+        : await this.prisma.document.update(changes);
     return await this.toDocumentDto(document);
   }
 
   async deleteDocument(id: number, userId: number): Promise<DocumentDto> {
     const existing = await this.prisma.document.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Document not found');
-    await this.assertAccessOrNotFound(existing.car_id, userId);
+    await this.assertDocumentAccess(existing, userId);
 
     const document = await this.prisma.document.delete({ where: { id } });
     await this.localUploads.removeUnreferenced([document.file_url]);
@@ -178,22 +243,45 @@ export class DocumentService {
 
   async getAllDocumentsByUser(userId: number): Promise<DocumentDto[]> {
     const carIds = await this.carAccess.getAccessibleCarIds(userId);
+    const onCars = { car_id: { in: carIds } };
     const documents = await this.prisma.document.findMany({
-      where: { car_id: { in: carIds } },
+      where: isBusinessSession()
+        ? onCars
+        : { OR: [onCars, { car_id: null, user_id: userId }] },
     });
     return Promise.all(documents.map((d) => this.toDocumentDto(d)));
   }
 
-  /** Same access rule as the rest of this service, but Not Found instead of Forbidden — a
-   * document's existence shouldn't be distinguishable from "no access" to someone probing ids. */
-  private async assertAccessOrNotFound(
-    carId: number,
+  /**
+   * The car's access rule, or (without a car) the owner alone. Not Found instead of Forbidden — a
+   * document's existence shouldn't be distinguishable from "no access" to someone probing ids.
+   */
+  private async assertDocumentAccess(
+    document: { car_id: number | null; user_id: number | null },
     userId: number,
   ): Promise<void> {
+    if (document.car_id == null) {
+      if (canAccessCarlessDocument(document, userId)) return;
+      throw new NotFoundException('Document not found');
+    }
     try {
-      await this.carAccess.assertHasAccess(carId, userId);
+      await this.carAccess.assertHasAccess(document.car_id, userId);
     } catch {
       throw new NotFoundException('Document not found');
+    }
+  }
+
+  /** Taking a document off a car makes it private, so only the car's owner may do it. */
+  private async assertOwnsCar(carId: number, userId: number): Promise<void> {
+    const owned = await this.prisma.car.findFirst({
+      where: { id: carId, user_id: userId, organization_id: null },
+      select: { id: true },
+    });
+    if (!owned) {
+      throw new ForbiddenException({
+        code: 'DOCUMENT_CARLESS_OWNER_ONLY',
+        message: 'Only the car owner can remove this document from the car',
+      });
     }
   }
 
@@ -204,7 +292,18 @@ export class DocumentService {
   ): Promise<DocumentDto> {
     const existing = await this.prisma.document.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Document not found');
-    await this.assertAccessOrNotFound(existing.car_id, userId);
+    await this.assertDocumentAccess(existing, userId);
+    // The legacy upload must not be a way around the OTHER rules; multer has already written the file.
+    if (existing.document_type === OTHER_DOCUMENT_TYPE) {
+      try {
+        assertOtherFile(file.mimetype, file.originalname, file.size);
+      } catch (err) {
+        await this.localUploads.removeUnreferenced([
+          `/uploads/documents/${file.filename}`,
+        ]);
+        throw err;
+      }
+    }
 
     const document = await this.prisma.document.update({
       where: { id },
@@ -234,7 +333,7 @@ export class DocumentService {
   ): Promise<DocumentFileLinkDto> {
     const document = await this.prisma.document.findUnique({ where: { id } });
     if (!document) throw new NotFoundException('Document not found');
-    await this.assertAccessOrNotFound(document.car_id, userId);
+    await this.assertDocumentAccess(document, userId);
     if (!document.file_url)
       throw new NotFoundException('This document has no file attached');
 
@@ -244,7 +343,7 @@ export class DocumentService {
     return {
       url: await this.buildFileLink(
         document.file_url,
-        download ? fileName : undefined,
+        download || isAttachmentOnly(fileName) ? fileName : undefined,
       ),
       file_name: fileName,
       file_size: document.file_size,
@@ -257,6 +356,8 @@ export class DocumentService {
       id: document.id,
       document_type: document.document_type,
       car_id: document.car_id,
+      title: document.title,
+      notes: document.notes,
       issue_date: document.issue_date,
       expiry_date: document.expiry_date,
       provider: document.provider,
@@ -268,7 +369,10 @@ export class DocumentService {
       status: document.status,
       policyholder: document.policyholder,
       cnp_id: document.cnp_id,
-      file_url: await this.resolveFileUrl(document.file_url),
+      file_url: await this.resolveFileUrl(
+        document.file_url,
+        document.file_name,
+      ),
       file_name: document.file_name,
       file_size: document.file_size,
       is_active: document.is_active,
@@ -424,6 +528,7 @@ export class DocumentService {
 
   private resolveFileUrl(
     url: string | null,
+    fileName: string | null,
   ): Promise<string | null> | string | null {
     if (!url) return url;
     if (url.startsWith('http')) return url;
@@ -432,7 +537,9 @@ export class DocumentService {
     // not against the app (native builds have no host at all).
     if (url.startsWith('/'))
       return this.apiBaseUrl ? `${this.apiBaseUrl}${url}` : url;
-    return this.storage.createPresignedGetUrl(url);
+    return fileName && isAttachmentOnly(fileName)
+      ? this.storage.createPresignedGetUrl(url, this.signedUrlExpiry, fileName)
+      : this.storage.createPresignedGetUrl(url);
   }
 
   private buildFileLink(
@@ -448,6 +555,69 @@ export class DocumentService {
       downloadFileName,
     );
   }
+}
+
+/** Only an OTHER document may have no car, and only in the personal context. */
+function assertMayBeCarless(documentType: string): void {
+  if (documentType !== OTHER_DOCUMENT_TYPE) {
+    throw new BadRequestException(
+      'car_id is required for this type of document',
+    );
+  }
+  if (isBusinessSession()) {
+    throw new BadRequestException('A business document needs a car');
+  }
+}
+
+/** Sent reminders and snoozes follow the document, so a moved one is not announced again. */
+async function moveReminderRows(
+  tx: Prisma.TransactionClient,
+  documentId: number,
+  from: number | null,
+  to: number | null,
+  userId: number,
+): Promise<void> {
+  const docType = `${OTHER_DOCUMENT_TYPE}:${documentId}`;
+  const snoozes = { kind: 'DOCUMENT' as const, item_key: String(documentId) };
+  // Rows left behind on any other car (from before a type change) would collide after the move.
+  await tx.documentReminderSent.deleteMany({
+    where: {
+      doc_type: docType,
+      ...(from == null
+        ? { car_id: { not: null } }
+        : { OR: [{ car_id: null }, { car_id: { not: from } }] }),
+    },
+  });
+  if (to == null) {
+    await tx.documentReminderSent.deleteMany({
+      where: { doc_type: docType, user_id: { not: userId } },
+    });
+    await tx.reminderSnooze.deleteMany({
+      where: { ...snoozes, user_id: { not: userId } },
+    });
+  }
+  await tx.documentReminderSent.updateMany({
+    where: { doc_type: docType },
+    data: { car_id: to },
+  });
+  await tx.reminderSnooze.updateMany({
+    where: snoozes,
+    data: { car_id: to },
+  });
+}
+
+/** title/notes as stored: OTHER needs a title, the other types keep neither. */
+function otherFields(
+  documentType: string,
+  title: string | null | undefined,
+  notes: string | null | undefined,
+): { title: string | null; notes: string | null } {
+  if (documentType !== OTHER_DOCUMENT_TYPE) return { title: null, notes: null };
+  const trimmed = title?.trim();
+  if (!trimmed) {
+    throw new BadRequestException('title is required for an OTHER document');
+  }
+  return { title: trimmed, notes: notes?.trim() || null };
 }
 
 function normalizeCurrency(currency: string | null | undefined): string {

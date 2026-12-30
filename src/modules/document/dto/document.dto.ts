@@ -7,8 +7,18 @@ export class DocumentDto {
   @ApiProperty({ example: 'RCA' })
   document_type: string;
 
-  @ApiProperty({ example: 1 })
-  car_id: number;
+  @ApiPropertyOptional({
+    example: 1,
+    nullable: true,
+    description: 'Null only for an OTHER document that belongs to no car',
+  })
+  car_id: number | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'OTHER documents only' })
+  title: string | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'OTHER documents only' })
+  notes: string | null;
 
   @ApiPropertyOptional({ nullable: true })
   issue_date: Date | null;

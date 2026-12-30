@@ -3,7 +3,10 @@ import { Document } from '@prisma/client';
 export class DocumentEntity implements Document {
   id: number;
   document_type: string;
-  car_id: number;
+  car_id: number | null;
+  user_id: number | null;
+  title: string | null;
+  notes: string | null;
   issue_date: Date | null;
   expiry_date: Date | null;
   provider: string | null;
