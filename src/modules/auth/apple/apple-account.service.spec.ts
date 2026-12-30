@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { AppleAccountService } from './apple-account.service';
 
 describe('AppleAccountService (linking rule)', () => {
@@ -64,7 +65,13 @@ describe('AppleAccountService (linking rule)', () => {
       email: { equals: 'ana@example.com', mode: 'insensitive' },
     });
     expect(prisma.user.update).toHaveBeenCalledWith({
-      where: { id: 7 },
+      where: {
+        id: 7,
+        apple_sub: null,
+        disabled_at: null,
+        is_company_managed: false,
+        AND: { email: { equals: 'ana@example.com', mode: 'insensitive' } },
+      },
       data: { apple_sub: 'apple-sub-1' },
     });
   });
@@ -130,5 +137,59 @@ describe('AppleAccountService (linking rule)', () => {
     expect(
       prisma.user.create.mock.calls.map((c) => c[0].data.first_name),
     ).toEqual(['ana', '']);
+  });
+
+  it('does not overwrite a concurrent link from a different verified Apple sub', async () => {
+    const current = account();
+    prisma.user.findMany.mockImplementation(async () => [{ ...current }]);
+    prisma.user.update.mockImplementation(async ({ where, data }) => {
+      // Model the database predicate being evaluated at the atomic write.
+      if (
+        where.apple_sub !== current.apple_sub ||
+        where.disabled_at !== current.disabled_at ||
+        where.is_company_managed !== current.is_company_managed
+      ) {
+        throw new Prisma.PrismaClientKnownRequestError('Concurrent update', {
+          code: 'P2025',
+          clientVersion: '7.10.1',
+        });
+      }
+      Object.assign(current, data);
+      return { ...current };
+    });
+    const results = await Promise.allSettled([
+      service.resolve(identity),
+      service.resolve({ ...identity, sub: 'apple-sub-2' }),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: code('APPLE_ACCOUNT_CONFLICT'),
+    });
+    const winner = results.find((r) => r.status === 'fulfilled');
+    expect(winner).toMatchObject({ value: { apple_sub: current.apple_sub } });
+  });
+
+  it.each(['P2025', 'P2002'])(
+    'maps a concurrent Prisma %s conflict to the existing safe error',
+    async (errorCode) => {
+      prisma.user.findMany.mockResolvedValue([account()]);
+      prisma.user.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Concurrent update', {
+          code: errorCode,
+          clientVersion: '7.10.1',
+        }),
+      );
+      await expect(service.resolve(identity)).rejects.toMatchObject(
+        code('APPLE_ACCOUNT_CONFLICT'),
+      );
+    },
+  );
+
+  it('does not mask unrelated database failures as account conflicts', async () => {
+    prisma.user.findMany.mockResolvedValue([account()]);
+    const error = new Error('Database unavailable');
+    prisma.user.update.mockRejectedValue(error);
+    await expect(service.resolve(identity)).rejects.toBe(error);
   });
 });
