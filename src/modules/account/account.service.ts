@@ -15,6 +15,7 @@ import {
   LocalUploadService,
 } from '../storage/local-upload.service';
 import { FieldEncryptionService } from '../../common/crypto/field-encryption.service';
+import { AppleTokenService } from '../auth/apple/apple-token.service';
 import {
   applyAccountTripCleanup,
   planAccountTripCleanup,
@@ -45,6 +46,7 @@ export class AccountService {
     private readonly localUploads: LocalUploadService,
     private readonly attachments: AttachmentCleanupService,
     private readonly encryption: FieldEncryptionService,
+    private readonly appleTokens: AppleTokenService,
   ) {}
 
   /**
@@ -57,7 +59,8 @@ export class AccountService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException();
 
-    const { password_hash, refresh_token, ...profile } = user as any;
+    const { password_hash, refresh_token, apple_tokens, ...profile } =
+      user as any;
 
     const [
       settings,
@@ -451,6 +454,8 @@ export class AccountService {
           last_name: '',
           picture: '',
           refresh_token: null,
+          apple_sub: null,
+          apple_tokens: null,
           password_hash: null,
           username: null,
           disabled_at: new Date(),
@@ -470,6 +475,11 @@ export class AccountService {
       `Account ${userId} deleted: ${carsDeleted} car(s), ${suppliersDeleted} supplier(s), ${filesDeleted} file row(s), ` +
         `${contractsDeleted} sale contract(s), ${blogDeleted} blog entr(ies); ${storageKeys.size} storage object(s) to purge`,
     );
+
+    // Apple requires it for apps offering Sign in with Apple. Logged on failure, never blocks the deletion.
+    if (user.apple_sub) {
+      await this.appleTokens.revokeStored(userId, user.apple_tokens);
+    }
 
     // Files on this server's disk, including the ones only embedded in a journal entry's text.
     await this.localUploads.removeUnreferenced([

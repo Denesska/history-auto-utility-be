@@ -449,6 +449,72 @@ paths:
       summary: "Logout user and invalidate tokens"
       tags:
         - "auth"
+  /api/auth/apple/status:
+    get:
+      operationId: "AppleAuthController_status"
+      parameters: []
+      responses:
+        200:
+          description: ""
+      summary: "Which Sign in with Apple flows are configured"
+      tags:
+        - "auth"
+  /api/auth/apple:
+    get:
+      operationId: "AppleAuthController_start"
+      parameters:
+        - name: "context"
+          required: true
+          in: "query"
+          schema:
+            type: "string"
+        - name: "origin"
+          required: true
+          in: "query"
+          schema:
+            type: "string"
+      responses:
+        200:
+          description: ""
+      summary: "Start the Sign in with Apple redirect flow (?context=personal|business&origin=)"
+      tags:
+        - "auth"
+  /api/auth/apple/callback:
+    post:
+      operationId: "AppleAuthController_callback"
+      parameters: []
+      responses:
+        201:
+          description: ""
+      summary: "Apple form_post return of the redirect flow"
+      tags:
+        - "auth"
+  /api/auth/apple/challenge:
+    get:
+      operationId: "AppleAuthController_challenge"
+      parameters: []
+      responses:
+        200:
+          description: ""
+      summary: "Nonce for a native iOS Sign in with Apple"
+      tags:
+        - "auth"
+  /api/auth/apple/native:
+    post:
+      operationId: "AppleAuthController_native"
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AppleNativeLoginDto"
+      responses:
+        200:
+          description: ""
+      summary: "Exchange the identity token of the iOS system sheet for a session"
+      tags:
+        - "auth"
   /api/legal/status:
     get:
       operationId: "LegalController_getStatus"
@@ -5072,6 +5138,28 @@ components:
       required:
         - "currentPassword"
         - "newPassword"
+    AppleNativeLoginDto:
+      type: "object"
+      properties:
+        identityToken:
+          type: "string"
+        challenge:
+          type: "string"
+        authorizationCode:
+          type: "string"
+        context:
+          type: "string"
+          enum:
+            - "personal"
+            - "business"
+        givenName:
+          type: "string"
+          description: "Sent by Apple on the first authorization only"
+        familyName:
+          type: "string"
+      required:
+        - "identityToken"
+        - "challenge"
     LegalStatusDto:
       type: "object"
       properties:

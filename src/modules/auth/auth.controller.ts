@@ -26,12 +26,8 @@ import { RequestWithUser } from './express-request.interface';
 import { LocalLoginDto } from './dto/local-login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { SwitchContextDto } from './dto/switch-context.dto';
-import {
-  ALLOW_PERSONAL_BUSINESS_SWITCH,
-  ALLOWED_LOGIN_ORIGINS,
-  isMobileLoginOrigin,
-  mobileReturnBase,
-} from './auth.constants';
+import { ALLOW_PERSONAL_BUSINESS_SWITCH } from './auth.constants';
+import { AuthSessionService, SessionUser } from './auth-session.service';
 import { Scope } from '../../common/context/scope.decorator';
 import { SessionContext } from '../../common/context/session-context';
 
@@ -44,22 +40,16 @@ import { SessionContext } from '../../common/context/session-context';
 @Controller('auth')
 export class AuthController {
   private readonly logger = new Logger(AuthController.name);
-  private readonly cookieConfig: any;
-
   constructor(
     private readonly authService: AuthService,
     private readonly configService: ConfigService,
     private readonly featureAccess: FeatureAccessService,
     private readonly legalService: LegalService,
-  ) {
-    this.cookieConfig = {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'none',
-      path: '/',
-      domain: this.configService.get<string>('COOKIE_DOMAIN', 'api.denhau.ro'),
-      maxAge: 24 * 60 * 60 * 1000,
-    };
+    private readonly sessions: AuthSessionService,
+  ) {}
+
+  private get cookieConfig() {
+    return this.sessions.cookieConfig;
   }
 
   // `?context=personal|business` (default personal) is remembered in the
@@ -121,62 +111,15 @@ export class AuthController {
   }
 
   private async issueSessionAndRedirect(
-    user: {
-      id?: number;
-      google_id: string;
-      email: string;
-      is_company_managed?: boolean;
-    },
+    user: SessionUser,
     contextType: 'personal' | 'business',
     req,
     res: Response,
   ): Promise<void> {
-    res.clearCookie('access_token', this.cookieConfig);
-    res.clearCookie('login_ctx', { path: '/' });
-
-    const defaultFeBaseUrl = this.configService.get<string>(
-      'FE_BASE_URL',
-      'http://localhost:4200',
-    );
     const loginOrigin = req.cookies?.login_origin as string | undefined;
-    const feBaseUrl =
-      loginOrigin &&
-      (ALLOWED_LOGIN_ORIGINS as readonly string[]).includes(loginOrigin)
-        ? loginOrigin
-        : defaultFeBaseUrl;
-
+    res.clearCookie('login_ctx', { path: '/' });
     res.clearCookie('login_origin', { path: '/' });
-
-    // Company-managed accounts never get a personal environment. Reported to
-    // the frontend as a query param on the login page (no tokens issued).
-    if (contextType === 'personal' && user.is_company_managed) {
-      res.redirect(
-        `${mobileReturnBase(feBaseUrl)}/auth/login?error=company_account_personal_login`,
-      );
-      return;
-    }
-
-    const ctx: SessionContext =
-      contextType === 'business'
-        ? await this.authService.resolveBusinessContext(user.id)
-        : { type: 'personal' };
-    const accessToken = this.authService.generateAccessToken(user, ctx);
-    const refreshToken = this.authService.generateRefreshToken(
-      user.google_id,
-      ctx,
-    );
-    await this.authService.saveRefreshToken(user.google_id, refreshToken);
-    res.cookie('access_token', accessToken, this.cookieConfig);
-
-    if (isMobileLoginOrigin(loginOrigin)) {
-      res.redirect(
-        `${mobileReturnBase(feBaseUrl)}/auth/token?token=${encodeURIComponent(accessToken)}`,
-      );
-      return;
-    }
-
-    // The garage is the landing page (there is no /main/overview route).
-    res.redirect(`${feBaseUrl}/main/cars`);
+    await this.sessions.issueAndRedirect(user, contextType, loginOrigin, res);
   }
 
   // Login path for a company-created account (see OrganizationService.createLocalMember) —
