@@ -5,7 +5,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { User } from '@prisma/client';
+import { Prisma, User } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AppleIdentity } from './apple-token.verifier';
 
@@ -57,7 +57,8 @@ export class AppleAccountService {
       take: 2,
     });
     if (matches.length > 1) throw accountConflict();
-    if (matches.length === 1) return this.link(matches[0], identity.sub);
+    if (matches.length === 1)
+      return this.link(matches[0], identity.sub, identity.email);
 
     const relay = RELAY_EMAIL.test(identity.email);
     const firstName =
@@ -76,7 +77,7 @@ export class AppleAccountService {
     return user;
   }
 
-  private async link(user: User, sub: string): Promise<User> {
+  private async link(user: User, sub: string, email: string): Promise<User> {
     this.assertEnabled(user);
     if (user.is_company_managed) {
       throw new ForbiddenException({
@@ -85,10 +86,29 @@ export class AppleAccountService {
       });
     }
     if (user.apple_sub) throw accountConflict();
-    const linked = await this.prisma.user.update({
-      where: { id: user.id },
-      data: { apple_sub: sub },
-    });
+    let linked: User;
+    try {
+      // The eligibility checks must hold at the write, not just at the earlier read.
+      // A concurrent link or eligibility change must never overwrite an Apple identity.
+      linked = await this.prisma.user.update({
+        where: {
+          id: user.id,
+          apple_sub: null,
+          disabled_at: null,
+          is_company_managed: false,
+          AND: { email: { equals: email, mode: 'insensitive' } },
+        },
+        data: { apple_sub: sub },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        (error.code === 'P2025' || error.code === 'P2002')
+      ) {
+        throw accountConflict();
+      }
+      throw error;
+    }
     this.logger.log(
       `Linked Sign in with Apple to account ${user.id} by verified email`,
     );
